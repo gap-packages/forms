@@ -48,6 +48,9 @@ gens := Concatenation(List(GeneratorsOfGroup(Sp(2,4)), g->DirectSumMat(g,I)),
                       List(GeneratorsOfGroup(SO(1,2,4)), h->DirectSumMat(I,h)));
 c := [ [ Z(2^2)^2, Z(2)^0, Z(2)^0, Z(2^2) ], [ 0*Z(2), Z(2^2), Z(2^2), Z(2^2)^2 ], [ Z(2^2)^2, Z(2)^0, 0*Z(2), 0*Z(2) ], [ Z(2^2)^2, Z(2^2), 0*Z(2), Z(2^2)^2 ] ];
 G9 := Group(List(gens, g->c^-1*g*c));
+# Seeds (set after reading this file via Reset(GlobalMersenneTwister, s); Reset(GlobalRandomSource, s);):
+#   s = 1: PreservedForms(G9) finds the quadratic form.
+#   s = 2: PreservedForms(G9) does not find the quadratic form.
 
 
 
