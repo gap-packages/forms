@@ -2,3 +2,5 @@
 results/run.log
 results/full-run.out
 results/progress/
+__pycache__/
+results/*.out

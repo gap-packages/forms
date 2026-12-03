@@ -19,6 +19,9 @@ LoadPackage("forms");
 Read(Concatenation(BENCH_ROOT, "common.g"));
 # a case whose first repetition takes longer than this runs only once
 if not IsBound(BENCH_LONG_NS) then BENCH_LONG_NS := 20 * 10^9; fi;
+# intertwiners: skip the MeatAxe (it is GAP's code; run.py copies its results from an earlier run
+# on the same inputs) and check the result without it
+if not IsBound(BENCH_SKIP_MTX) then BENCH_SKIP_MTX := false; fi;
 # before every timed call a one-line note goes to <BENCH_PROGRESS_DIR>/<case>.txt, so that after a
 # timeout run.py can tell which code was running (new code / old code / MatrixIntertwiners / MeatAxe)
 if not IsBound(BENCH_PROGRESS_DIR) then
@@ -117,8 +120,51 @@ BenchSpanEqual := function(X, Y)
   return r = Length(X) and RankMat(Concatenation(fx, fy)) = r;
 end;
 
+# every X in Xs satisfies As[i] * X = X * Bs[i]; and (when cheap enough) the Xs are independent
+BenchIntertwinesAll := function(Xs, As, Bs)
+  local X, i;
+  for X in Xs do
+    for i in [1..Length(As)] do
+      if As[i] * X <> X * Bs[i] then return false; fi;
+    od;
+  od;
+  return true;
+end;
+
+# MatrixIntertwiners only. Check: every returned matrix intertwines and (if cheap) they are
+# independent; run.py adds that the dimension equals the MeatAxe's from the reference run.
+BenchRunIntertwinersOnly := function(case)
+  local data, out, runs, k, r, mine, med, flat;
+  data := BenchIntertwinerInput(case[1], case[2], case[3], case[4]);
+  if data = fail then return rec(skipped := true); fi;
+  out := rec(n := data.n, q := data.q, ngens := Length(data.As), mtx_skipped := true);
+  runs := [];
+  for k in [1..BENCH_REPS] do
+    BenchSeed(case[4] + 1000 * k);
+    BenchProgress(case, "MatrixIntertwiners", k);
+    r := BenchTimed(function() return MatrixIntertwiners(data.As, data.Bs, data.F); end);
+    Add(runs, r);
+    if r[1].total_ns > BENCH_LONG_NS then break; fi;   # large case: one repetition only
+  od;
+  out.totals_ns := List(runs, x -> x[1].total_ns);
+  med := BenchMedianIndex(out.totals_ns);
+  out.run := runs[med][1];
+  mine := runs[med][2];
+  out.dim := Length(mine);
+  out.self_check := BenchIntertwinesAll(mine, data.As, data.Bs);
+  if out.self_check and Length(mine) > 0 and Length(mine) * data.n^2 <= 3 * 10^6 then
+    flat := List(mine, x -> Concatenation(List(x, List)));
+    out.self_check := RankMat(flat) = Length(mine);
+    out.self_check_kind := "intertwines + independent";
+  else
+    out.self_check_kind := "intertwines";
+  fi;
+  return out;
+end;
+
 BenchRunIntertwiners := function(case)
   local data, out, runs, mtx, mtxruns, k, r, t, M1, M2, res2, mine, med, irr, absirr;
+  if BENCH_SKIP_MTX then return BenchRunIntertwinersOnly(case); fi;
   data := BenchIntertwinerInput(case[1], case[2], case[3], case[4]);
   if data = fail then return rec(skipped := true); fi;
   out := rec(n := data.n, q := data.q, ngens := Length(data.As));
@@ -189,7 +235,9 @@ BenchWarmup := function(case)
   else
     A := List([1..2], i -> BenchRandMat(6, F));
     MatrixIntertwiners(A, BenchConjugate(A, F), F);
-    MTX.BasisModuleHomomorphisms(GModuleByMats(A, F), GModuleByMats(BenchConjugate(A, F), F));
+    if not BENCH_SKIP_MTX then
+      MTX.BasisModuleHomomorphisms(GModuleByMats(A, F), GModuleByMats(BenchConjugate(A, F), F));
+    fi;
   fi;
 end;
 

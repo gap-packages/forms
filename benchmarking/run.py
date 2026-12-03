@@ -18,6 +18,8 @@ Usage examples:
   ./run.py --label "new scalars" # name the run for the "Compare versions" tab
   ./run.py --export-only        # rebuild site/data.js and site/history.js
   ./run.py --deprecate 20261203-192924 "older grid"   # keep a run, but never pick it by default
+  (with --versions branch the MeatAxe is not run again: its results come from the newest earlier
+   run on the same inputs; --mtx run forces it)
 """
 
 import argparse
@@ -175,8 +177,66 @@ def gap_case(c):
     return "[%s, %d, %d, %d]" % (gap_string(fam), n, q, seed)
 
 
+def mtx_reference(exclude=None):
+    """MeatAxe results of the newest run that ran it, keyed by intertwiner case (family, n, q, seed):
+    (stamp, {key: record}). The MeatAxe is GAP's code, so its results on the same inputs carry over."""
+    deprecated = json.load(open(DEPRECATED)) if os.path.exists(DEPRECATED) else {}
+    names = sorted((n for n in os.listdir(RESULTS) if n.startswith("run-") and n.endswith(".json")),
+                   key=lambda n: (n[4:-5] not in deprecated, n[4:-5]))
+    for name in reversed(names):
+        stamp = name[4:-5]
+        if stamp == exclude:
+            continue
+        try:
+            d = json.load(open(os.path.join(RESULTS, name)))
+        except (OSError, ValueError):
+            continue
+        ref = {}
+        for r in d.get("results", []):
+            if r.get("mode") != "intertwiners" or r.get("mtx_from") or r.get("mtx_skipped"):
+                continue
+            if r.get("mtx_ns") or (r.get("timeout") and (r.get("timeout_in") or {}).get("code") == "MeatAxe"):
+                ref[(r["family"], str(r["param_n"]), r["param_q"], r["seed"])] = r
+        if ref:
+            return stamp, ref
+    return None, {}
+
+
+def apply_mtx_reference(results, stamp, ref):
+    """Fill the MeatAxe side of MatrixIntertwiners records measured without it (BENCH_SKIP_MTX).
+    check = every matrix intertwines (and is independent, GAP side) and the dimension equals the
+    MeatAxe's: a subspace of the true space with the same dimension is the whole space."""
+    filled = missing = 0
+    for r in results:
+        if r.get("mode") != "intertwiners" or not r.get("mtx_skipped") and not r.get("timeout"):
+            continue
+        m = ref.get((r["family"], str(r["param_n"]), r["param_q"], r["seed"]))
+        if m is None:
+            missing += 1
+            continue
+        r["mtx_from"] = stamp
+        filled += 1
+        if m.get("timeout"):   # the MeatAxe ran out of time on this input in the reference run
+            r["mtx_timeout_s"] = m.get("timeout_s")
+        else:
+            for k in ("mtx_ns", "mtx_run", "mtx_dim", "irreducible", "abs_irreducible"):
+                if k in m:
+                    r[k] = m[k]
+        if r.get("timeout") or "dim" not in r:
+            continue
+        if "mtx_dim" in r:
+            r["check"] = bool(r.get("self_check")) and r["dim"] == r["mtx_dim"]
+            r["check_kind"] = "%s + dimension = MeatAxe's (run %s)" % (r.get("self_check_kind", "intertwines"), stamp)
+        else:
+            r["check"] = bool(r.get("self_check"))
+            r["check_kind"] = "%s (MeatAxe timed out in run %s, dimension not compared)" % (
+                r.get("self_check_kind", "intertwines"), stamp)
+    return filled, missing
+
+
 class Runner:
-    def __init__(self, gap, reps, timeout, log, pkgdirs=None):
+    def __init__(self, gap, reps, timeout, log, pkgdirs=None, skip_mtx=False):
+        self.skip_mtx = skip_mtx
         self.pkgdirs = pkgdirs or {"branch": PKG_PARENT, "master": MASTER_PARENT}
         self.gap = gap
         self.reps = reps
@@ -211,6 +271,8 @@ class Runner:
                 f.write("BENCH_VERSION := %s;\n" % gap_string(version))
                 f.write("BENCH_MODE := %s;\n" % gap_string(mode))
                 f.write("BENCH_REPS := %d;\n" % self.reps)
+                if self.skip_mtx and mode == "intertwiners":
+                    f.write("BENCH_SKIP_MTX := true;\n")
                 f.write("BENCH_TST := %s;\n" % (
                     gap_string(os.path.join(REPO, "tst", "interesting_groups.g")) if mode == "preserved" else "fail"))
                 f.write("BENCH_CASES := [\n%s\n];\n" % ",\n".join(gap_case(c) for c in todo))
@@ -375,7 +437,7 @@ def compact_result(r):
     else:
         c["f"] = r.get("dim")
         mt = r.get("mtx_ns") or []
-        if mt:
+        if mt and not r.get("mtx_from"):   # copied MeatAxe times are no same-run noise reference
             c["m"] = round(sorted(mt)[len(mt) // 2] / 1e6, 3)
         if r.get("check") is False:
             c["bad"] = 1
@@ -528,6 +590,9 @@ def main():
                     help="only rebuild site/data.js and site/history.js from results/")
     ap.add_argument("--label", help="name of the tested version in the \"Compare versions\" tab "
                     "(stored in results/labels.json; default: branch name)")
+    ap.add_argument("--mtx", choices=["auto", "run", "reuse"], default="auto",
+                    help="MatrixIntertwiners suite: run the MeatAxe (GAP's code) or reuse its results from "
+                    "the newest earlier run on the same inputs; auto = reuse when master is not run")
     ap.add_argument("--deprecate", nargs="+", metavar=("STAMP", "REASON"),
                     help="mark a run (results/run-STAMP.json) as deprecated: kept and selectable, "
                     "never the default comparison; then rebuilds the site")
@@ -598,16 +663,29 @@ def main():
         ", ".join(args.versions), " (partial run, merged into the dashboard)" if partial and not args.ref else ""))
     print("GAP %s, preset %s, %d reps, -j %d" % (meta["gap"], args.preset, preset["reps"], args.jobs))
 
+    mtx_stamp, mtx_ref = None, {}
+    if "intertwiners" in args.suite and (args.mtx == "reuse" or (args.mtx == "auto" and "master" not in args.versions)):
+        mtx_stamp, mtx_ref = mtx_reference()
+        if mtx_ref:
+            print("MeatAxe: not run, results reused from run %s (same inputs)" % mtx_stamp)
+            meta["mtx_from"] = mtx_stamp
+        elif args.mtx == "reuse":
+            sys.exit("--mtx reuse: no earlier run has MeatAxe results")
     jobs = build_jobs(args, preset)
     t0 = time.time()
     log = open(os.path.join(RESULTS, "run.log"), "w")
     runner = Runner(args.gap, preset["reps"],
-                    {"preserved": preset["timeout"], "intertwiners": preset["timeout_int"]}, log, pkgdirs)
+                    {"preserved": preset["timeout"], "intertwiners": preset["timeout_int"]}, log, pkgdirs,
+                    skip_mtx=bool(mtx_ref))
     results = []
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
         for res in ex.map(lambda j: runner.run_chunk(*j), jobs):
             results.extend(res)
     meta["duration_s"] = round(time.time() - t0)
+    if mtx_ref:
+        filled, missing = apply_mtx_reference(results, mtx_stamp, mtx_ref)
+        print("MeatAxe results from run %s: %d cases%s" % (mtx_stamp, filled,
+              ", %d without MeatAxe results there (no comparison)" % missing if missing else ""))
     for r in results:  # which code produced the record
         r["commit"] = branch_commit if r["version"] == "branch" else master_commit
         r["dirty"] = dirty if r["version"] == "branch" else False

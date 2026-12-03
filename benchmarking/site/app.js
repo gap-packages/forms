@@ -295,7 +295,7 @@
       x.mine = msOf(r);
       x.mtx = r.mtx_ns ? median(r.mtx_ns) / 1e6 : null;
       x.speedup = x.mine && x.mtx ? x.mtx / x.mine : null;
-      x.ok = x.timeout ? null : (r.check && r.dim === r.mtx_dim);
+      x.ok = x.timeout || r.check == null ? null : (r.check && (r.mtx_dim == null || r.dim === r.mtx_dim));
       x.solve = r.run && r.run.solves && r.run.solves[0];
       x.label = `${x.case}  n=${x.n} q=${x.q}`;
       return x;
@@ -1510,7 +1510,7 @@
     const reps = (arr) => (arr ? ` (runs: ${arr.map((t) => fmtMs(t / 1e6)).join(", ")})` : "");
     exSummaryCard(xi.label, [
       ["MatrixIntertwiners", xi.timeout ? toText(r) : fmtMs(xi.mine) + reps(r.totals_ns)],
-      ["MeatAxe", xi.mtx ? fmtMs(xi.mtx) + reps(r.mtx_ns) : "–"],
+      ["MeatAxe", (xi.mtx ? fmtMs(xi.mtx) + reps(r.mtx_ns) : r.mtx_timeout_s ? `timeout (> ${r.mtx_timeout_s} s)` : "–") + (r.mtx_from ? ` · not rerun: GAP's code, result from run ${runLabel(r.mtx_from)} on the same input` : "")],
       ["speed-up", xi.speedup ? ratioBadge(xi.speedup) : "–"],
       ["n, q, generators", `${xi.n}, ${xi.q}, ${r.ngens || "?"}`],
       ["module", r.irreducible == null ? "–" : r.irreducible ? (r.abs_irreducible ? "absolutely irreducible" : "irreducible, not absolutely irreducible") : "reducible"],
