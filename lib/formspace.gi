@@ -459,7 +459,7 @@ FORMS_FindCyclicElement := function(cent_rec)
         Error("this should not have happend. Please report what caused this bug on the github");
     fi;
 
-    runs_max := 3*cent_rec.d + 10;
+    runs_max := 3*cent_rec.d + 3;
     add := function(a, b)
         return a + b;
     end;
@@ -482,12 +482,12 @@ FORMS_FindCyclicElement := function(cent_rec)
         j := PseudoRandom(interval);
         # op_code := PseudoRandom([1..10]);
         # TODO: maybe add inverse, minus?, random scaling with root of unity? allowing addition seems to not be very helpfull in finding cyclic elements..
-        # if op_code in [1..9] then
-        #     op := mult;
-        # fi;
-        # if op_code = 10 then
-        #     op := add;
-        # fi;
+        if op_code in [1..5] then
+            op := mult;
+        fi;
+        if op_code in [5..10] then
+            op := add;
+        fi;
         op := mult;
 
         # this function returns true if the g or h should be skipped based on a heuristic that tries to find cyclic elements. Namely if the minimal polynomial of the matrix only spins up a pretty small space or if the degree of the minimal polynomial has not decreased. This seems to be a good heuristic for quickly finding cyclic elements. 
@@ -566,7 +566,7 @@ FORMS_FindCyclicElement := function(cent_rec)
             best_length := s;
         fi;
         # TODO: maybe make this exit a bit more forgiving, dont just exit early on two cyclic matrices but rather two matrices with very few blocks. This should probably be an equation in n and r?
-        if s = 2 then
+        if s <= Log2Int(cen_rec.n) then
             return true;
         fi;
         known_As[i] := g;
@@ -758,7 +758,7 @@ FORMS_ComputeCentralizingSpace := function(cent_rec)
     exit_loop := false;
     old_kernel_size := cent_rec.n + 1;
     stagnation := 0;
-    stagnation_max := 3; # test four matrices
+    stagnation_max := 2; 
     index_order := Shuffle([1..cent_rec.n]);
     # loop over vectors and then generators to hopefully avoid non constraining generators..
     for j in index_order do
