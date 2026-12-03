@@ -480,15 +480,13 @@ FORMS_FindCyclicElement := function(cent_rec)
         interval := [1..cent_rec.d];
         Remove(interval, i);
         j := PseudoRandom(interval);
-        # op_code := PseudoRandom([1..10]);
+        op_code := PseudoRandom([1..10]);
         # TODO: maybe add inverse, minus?, random scaling with root of unity? allowing addition seems to not be very helpfull in finding cyclic elements..
-        if op_code in [1..5] then
+        if op_code <= 5 then
             op := mult;
-        fi;
-        if op_code in [5..10] then
+        else
             op := add;
         fi;
-        op := mult;
 
         # this function returns true if the g or h should be skipped based on a heuristic that tries to find cyclic elements. Namely if the minimal polynomial of the matrix only spins up a pretty small space or if the degree of the minimal polynomial has not decreased. This seems to be a good heuristic for quickly finding cyclic elements. 
         do_skip := function(deg, check_g)
@@ -566,7 +564,7 @@ FORMS_FindCyclicElement := function(cent_rec)
             best_length := s;
         fi;
         # TODO: maybe make this exit a bit more forgiving, dont just exit early on two cyclic matrices but rather two matrices with very few blocks. This should probably be an equation in n and r?
-        if s <= Log2Int(cen_rec.n) then
+        if s <= Log2Int(cent_rec.n) then
             return true;
         fi;
         known_As[i] := g;
