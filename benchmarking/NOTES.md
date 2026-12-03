@@ -1,0 +1,134 @@
+# Notes on the benchmark dashboard
+
+Working notes: what is where, how the data flows, and what to look at first
+after changing the code. The user-facing description is in `README.md`.
+
+## Data flow
+
+```
+run.py ──> GAP processes (gap/main.g + gap/common.g), one per family/case chunk
+       <── "@@START {json}" / "@@RESULT {json}" lines on stdout
+       ──> results/run-<stamp>.json   (one per run, only what it measured: the history)
+           results/latest.json        (meta of the newest run; no longer what the site shows)
+           site/data.js               window.BENCH_DATA = full records of every (version, run)
+           site/history.js            window.BENCH_VERSIONS (one entry per version and run) + BENCH_RUNS
+```
+
+`./run.py --export-only` rebuilds both `.js` files from `results/` without running GAP.
+Records carry `commit` and `dirty`. A site entry = one version of the code in one run, id
+`<sha12>[-dirty]@<stamp>`; runs are never merged (the user wants comparisons only over cases
+both selected runs measured: app.js drops PreservedForms pairs with a missing side, the
+Compare tab's pairItems uses shared keys). `results/deprecated.json` (stamp → reason, written by
+`--deprecate`) marks runs that are never picked by default and start unticked in Compare. Names: `results/labels.json`
+(`<sha12>` or `<sha12>-dirty` → name; `--label` writes it), default branch name / `master`.
+`ref` on a PreservedForms record = master time measured in the same run (noise reference;
+only for runs that actually ran master, `meta.versions_run`). Run files from before this change
+have no `commit` fields; the export falls back to `meta.branch_commit` / `master_commit`.
+
+## Result records (one per case and version)
+
+* `mode` (`preserved` / `intertwiners`), `version` (`branch` / `master`), `family`,
+  `param_n`, `param_q` (grid values), `n`, `q` (actual, e.g. SO odd uses n+1, SU uses q = r^2), `seed`.
+* `totals_ns`: wall time of every repetition. `run`: the instrumented data of the median
+  repetition: `total_ns`, `phases` (raw keys, self time in ns), `counts`, `scalars[]`, `solves[]`
+  (one per intertwiner computation: cyclic search, Frobenius blocks, conditions, kernel
+  trajectory, early-exit checks, how it finished).
+* PreservedForms: `forms` (by type), `nforms`, `forms_valid`, `nforms_per_rep`.
+* MatrixIntertwiners: `dim`, `mtx_dim`, `mtx_ns`, `check` / `check_kind`, `irreducible`, `abs_irreducible`.
+* Timeouts / crashes: `timeout: true` (and `error`) without timing fields.
+
+Raw phase keys are grouped into dashboard phases by `PH` in `site/app.js`
+(`BRANCH_PH`, `MASTER_PH`, `INT_PH`, `MTX_PH`). "other" = total minus the measured phases.
+MatrixIntertwiners records also have `mtx_run` (phases of the MeatAxe call, median rep):
+"MeatAxe homomorphisms" there = total minus irreducibility tests (for reducible modules
+`BasisModuleHomomorphisms` does not go through `MTX.Homomorphisms`).
+
+**Colours (user requirement):** one colour per tracked step, identical in every chart;
+the same function measured in several methods shares its colour (scalars, quadratic form,
+other); different steps never share one. The 8 categorical hues go to the new code's steps,
+the MeatAxe steps use two reds (`--ph-mtx-irr`, `--ph-mtx-hom`) and master's form extraction a
+dark neutral (`--ph-extract`), all checked with the dataviz validator against the hues they
+appear next to. There is no free hue left: a new phase must reuse a colour of the same step,
+or merge with an existing phase.
+
+## Instrumentation (gap/common.g)
+
+`lib/` is never touched. `BenchInstrumentBranch` / `BenchInstrumentMaster` replace global
+functions with timing wrappers (`BenchWrapGlobal`, MTX record components via
+`BenchWrapComponent`); self time is kept with the `BENCH_CHILD` stack, so phases add up.
+**If a FORMS_* function is renamed or inlined, its phase silently becomes "other".**
+After changing lib/, check that "other" did not jump (Compare versions → Per phase table),
+and grep `BenchInstrumentBranch` for the old names. On master, reading common.g prints
+"unbound global" warnings for the branch-only functions; that is expected.
+
+## Comparing versions (the main workflow)
+
+1. Commit, then `./run.py -j 2 --versions branch` (master is reused, so only the new code runs).
+   Keep `-j` and the preset the same between versions. Older commits: `--ref <commit>`.
+2. "Compare versions" tab: baseline (default master) against all versions; heatmaps
+   version × family / n / q and version × phase; "Details for" one version.
+   Only cases measured for both versions count, so different grids compare on the overlap.
+3. Read in this order:
+   * **Different results** card / KPI: forms count or intertwiner dimension changed, or a
+     check failed. This is the correctness signal; anything here matters more than timing.
+   * **Noise reference**: master (PreservedForms, only if master ran in both runs) and the
+     MeatAxe (MatrixIntertwiners, always) are unchanged code, so their change is machine drift.
+     A branch-only run has no fresh master, so its PreservedForms changes are uncorrected; rerun
+     master now and then (`--versions master`) to keep a reference. The dashboard counts a case
+     as a regression / improvement only beyond 1.25× after this correction (`REG` in app.js).
+   * **Corrected change** per family, then the regressions list, then the **Per phase** table
+     to see which step moved.
+4. Timings below 5 ms are left out of all comparisons (timer noise).
+
+## Things that looked odd before and are explained
+
+* **Sp+Sp** (and reducible named groups): master returns no forms (needs an irreducible
+  group), so no speed-up exists. Shown as "not comparable" / `n/c` cells, never as timeouts.
+* MatrixIntertwiners is slow without cyclic elements: `S+S`, `S^4`, `regular C2^k`.
+  That is the algorithm, not a measurement error.
+* Scalars (`ClassicalForms_GeneratorsWithBetterScalarsSesquilinear`) take about half of the
+  branch time for PreservedForms at small n.
+* Large cases (first repetition > 20 s, `BENCH_LONG_NS` in gap/main.g) run only once.
+
+## Grid choices
+
+The user does not want small fields overrepresented: the full preset uses a sparse grid over
+a wide range (q up to 65521, n up to 256) with long timeouts (600 s / 300 s). Keep it like
+that when adding values; prefer larger, spread-out q over many small ones.
+
+## Site structure (site/app.js)
+
+Tabs → renderers: `renderOverview` (KPIs, then the phase breakdown per family / case for
+branch, master, MatrixIntertwiners and the MeatAxe: the user wants this near the top), `renderPresOverview` (summary table with expandable rows,
+heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntOverview`,
+`renderExplorer` (single case, GAP snippet via `gapCode`), `renderCases`, `renderTable`,
+`renderCompare` (history), `renderMethod`. Charts are hand-written SVG in `charts.js`
+(`heatmap`, `lines`, `stack`, `ratioBars`, `spark`). No build step and no server; it opens from file://.
+
+## Two versions everywhere, timeouts
+
+* `site/data.js` holds the full records of every version (`versions`, records with `vid`).
+  `app.js` picks NEW and OLD (header selectors, saved in localStorage; default: the most
+  recently benchmarked new-code version against the most recent master) and maps them to the
+  roles `branch` / `master` in `buildModel()`, so the rest of the code still says branch/master.
+  Visible names come from `NEWN` / `OLDN`; master-specific explanations are guarded by
+  `OLD_IS_MASTER`; the old version's phase set is `OLD_PH`. HTML placeholders: `.v-new`,
+  `.v-old`, `.if-old-master`. MatrixIntertwiners always shows NEW against the MeatAxe.
+* Timeouts: `gap/main.g` writes `results/progress/<case>.txt` ("MeatAxe 2") before every timed
+  call; on a timeout `run.py` stores it as `timeout_in` = {code, rep}. Larger n skipped after a
+  timeout are recorded with `not_run`. The overview's timeout card opens the table filtered to
+  timeouts, with a "timed out" column. `annotate_timeouts(run file)` adds `timeout_in` to a run
+  made before this existed (only right after that run).
+
+## Small conveniences
+
+* Hover explanations: `HELP` / `EXIT_HELP` (labels in the explorer), `PH[k].help` (phases, shown in legends
+  and bar tooltips), `title` of summary-table columns. A new tracked number should get an entry.
+* Explorer links: `#explore/<suite>/<family>/<n>/<q>`; arrow keys step through n and q.
+
+## Checking the site without a browser
+
+Parse with esprima, check for undeclared identifiers, and run app.js in V8 (py_mini_racer) with a
+small fake DOM that clicks every tab and row. Those scripts lived in a session scratch folder and are
+gone; rewrite them if needed (the fake DOM needs createElement / createElementNS, getElementById,
+querySelectorAll, classList, dataset, addEventListener + fire).

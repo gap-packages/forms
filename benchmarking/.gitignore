@@ -1,0 +1,4 @@
+.cache/
+results/run.log
+results/full-run.out
+results/progress/

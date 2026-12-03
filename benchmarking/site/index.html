@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>forms package benchmarks</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <div>
+      <h1>forms package benchmarks</h1>
+      <div class="subtitle" id="subtitle">loading…</div>
+    </div>
+    <div class="vpick" id="vpick" hidden>
+      <label>Old <select id="v-old"></select></label>
+      <button class="theme-toggle" id="v-swap" type="button" aria-label="Swap old and new version">⇄</button>
+      <label>New <select id="v-new"></select></label>
+    </div>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle dark mode">◐ Theme</button>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="pres">PreservedForms: new vs old</button>
+    <button data-tab="int">MatrixIntertwiners vs MeatAxe</button>
+    <button data-tab="explore">Case explorer</button>
+    <button data-tab="cases">Interesting cases</button>
+    <button data-tab="table">All results</button>
+    <button data-tab="compare">Compare versions</button>
+    <button data-tab="method">Method</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============================================================ OVERVIEW -->
+  <section class="tab active" id="tab-overview">
+    <h2>At a glance</h2>
+    <p class="lead" id="overview-lead"></p>
+    <div class="grid kpis" id="kpis"></div>
+
+    <h2>Where is <span class="v-new">the new code</span> fast, and where is it slow?</h2>
+    <p class="lead">Speed-up factors, as geometric means over all cases with that value. Bars to the right mean the new version is faster.
+      <b>PreservedForms</b>: <span class="v-old">old</span> time / <span class="v-new">new</span> time. <b>MatrixIntertwiners</b> (of <span class="v-new">new</span>): MeatAxe time / MatrixIntertwiners time.</p>
+    <div class="grid cols-2">
+      <div class="card"><h3>PreservedForms: speed-up by field size q</h3><div class="chart" id="ov-p-q"></div></div>
+      <div class="card"><h3>PreservedForms: speed-up by dimension n</h3><div class="chart" id="ov-p-n"></div></div>
+      <div class="card"><h3>MatrixIntertwiners: speed-up by field size q</h3><div class="chart" id="ov-i-q"></div></div>
+      <div class="card"><h3>MatrixIntertwiners: speed-up by dimension n</h3><div class="chart" id="ov-i-n"></div></div>
+      <div class="card"><h3>PreservedForms: speed-up by group family</h3><div class="chart" id="ov-p-fam"></div></div>
+      <div class="card"><h3>MatrixIntertwiners: speed-up by input case</h3><div class="chart" id="ov-i-case"></div></div>
+    </div>
+
+    <h2>Where the time goes</h2>
+    <p class="lead">Share of the running time per step, as the mean over all runs of a family or input case (every run weighs the same); the last bar of each chart is the mean over all of them.
+      A step has the same colour in every chart. Hover a bar for the numbers, click it for the family or case.
+      <label class="inline-toggle"><input type="checkbox" class="ph-big"> only the two largest n</label></p>
+    <div class="grid cols-2">
+      <div class="card"><h3>PreservedForms, <span class="v-new">new</span></h3><div class="chart" id="ov-phase-branch"></div></div>
+      <div class="card"><h3>PreservedForms, <span class="v-old">old</span></h3><p class="note">Without the groups where it returns fewer forms<span class="if-old-master"> (reducible groups: master stops after the irreducibility test)</span>.</p><div class="chart" id="ov-phase-master"></div></div>
+      <div class="card"><h3>MatrixIntertwiners</h3><div class="chart" id="ov-phase-int"></div></div>
+      <div class="card"><h3>MeatAxe (MTX.BasisModuleHomomorphisms)</h3><p class="note">"Homomorphisms" is everything except the irreducibility tests.</p><div class="chart" id="ov-phase-mtx"></div></div>
+      <div class="card"><h3>How the intertwiner solver finished</h3><p class="note">Every intertwiner computation (also the ones inside PreservedForms), by the way it ended.</p><div class="chart" id="ov-exit"></div></div>
+    </div>
+
+  </section>
+
+  <!-- ============================================================ PRESERVEDFORMS OVERVIEW -->
+  <section class="tab" id="tab-pres">
+    <h2>PreservedForms: <span class="v-new">new</span> against <span class="v-old">old</span>, all group families</h2>
+    <p class="lead">Speed-up = <span class="v-old">old</span> time / <span class="v-new">new</span> time. Averages only use cases where both versions return the same forms.
+      Click a table row to expand it; click any listed run to open it in the case explorer.</p>
+    <div class="table-wrap" id="sum-pres"></div>
+    <div class="grid cols-2" style="margin-top:14px">
+      <div class="card"><h3>Family × n</h3><p class="note">Speed-up, geometric mean over all q.</p><div class="chart" id="sum-pres-n"></div></div>
+      <div class="card"><h3>Family × q</h3><p class="note">Speed-up, geometric mean over all n.</p><div class="chart" id="sum-pres-q"></div></div>
+    </div>
+    <div id="pres-legend" style="margin-top:8px"></div>
+
+    <h2>How the running time grows with n</h2>
+    <p class="lead">Fitted exponent k in time ≈ c·n<sup>k</sup>: least squares on log time against log n over the three largest n of each field size, then the median over field sizes
+      (at small n fixed costs dominate, so the fit uses the top of the range). The phase columns show which step grows fastest; a step that grows faster than the total will take over for larger n.
+      Exponents below about 2 mean that n is still too small for the asymptotic cost to show.</p>
+    <h3><span class="v-new">New version</span></h3>
+    <div class="table-wrap" id="pres-scaling"></div>
+    <h3 style="margin-top:14px"><span class="v-old">Old version</span>, per phase</h3>
+    <p class="note">Groups where it returns fewer forms are left out<span class="if-old-master"> (master returns nothing for reducible groups, because it stops after the irreducibility test)</span>.</p>
+    <div class="table-wrap" id="pres-scaling-master"></div>
+
+    <h2>Worth a look</h2>
+    <p class="lead">Runs picked out automatically because they are extreme in some way. Useful starting points for debugging and for deciding what to optimise next.</p>
+    <div class="grid cols-2" id="pres-findings"></div>
+  </section>
+
+  <!-- ============================================================ MATRIXINTERTWINERS OVERVIEW -->
+  <section class="tab" id="tab-int">
+    <h2>MatrixIntertwiners against the MeatAxe, all input cases</h2>
+    <p class="lead">Speed-up = MeatAxe time (MTX.BasisModuleHomomorphisms) / MatrixIntertwiners time.
+      Click a table row to expand it; click any listed run to open it in the case explorer.</p>
+    <div class="table-wrap" id="sum-int"></div>
+    <div class="grid cols-2" style="margin-top:14px">
+      <div class="card"><h3>Case × n</h3><p class="note">Speed-up, geometric mean over all q.</p><div class="chart" id="sum-int-n"></div></div>
+      <div class="card"><h3>Case × q</h3><p class="note">Speed-up, geometric mean over all n.</p><div class="chart" id="sum-int-q"></div></div>
+    </div>
+    <div id="int-legend" style="margin-top:8px"></div>
+
+    <h2>How the running time grows with n</h2>
+    <p class="lead">Fitted exponent k in time ≈ c·n<sup>k</sup> over the three largest n of each field size, as on the PreservedForms tab. A case where MatrixIntertwiners has a larger exponent than the MeatAxe will lose for large n, even if it wins now.</p>
+    <div class="table-wrap" id="int-scaling"></div>
+
+    <h2>Worth a look</h2>
+    <p class="lead">Runs picked out automatically because they are extreme in some way.</p>
+    <div class="grid cols-2" id="int-findings"></div>
+  </section>
+
+  <!-- ============================================================ CASE EXPLORER -->
+  <section class="tab" id="tab-explore">
+    <div class="filters">
+      <label>Suite
+        <span class="seg" id="x-suite">
+          <button data-v="preserved" class="active">PreservedForms</button>
+          <button data-v="intertwiners">MatrixIntertwiners</button>
+        </span>
+      </label>
+      <label><span id="x-fam-label">Group</span> <select id="x-fam"></select></label>
+      <label>n <select id="x-n"></select></label>
+      <label>q <select id="x-q"></select></label>
+      <button class="theme-toggle" id="x-gap-toggle" type="button" aria-expanded="false">GAP code for this case</button>
+    </div>
+    <div class="card gap-card" id="x-gap" hidden>
+      <div class="expand-head">
+        <p class="note" id="x-gap-note">Paste into a GAP session to build exactly the input of this run.</p>
+        <button class="theme-toggle" id="x-gap-copy" type="button">Copy</button>
+      </div>
+      <pre class="mono gap-code" id="x-gap-code"></pre>
+    </div>
+    <p class="lead" id="x-desc"></p>
+    <div class="grid cols-2">
+      <div class="card"><h3>Pick a run</h3><p class="note" id="x-nav-note"></p><div class="chart" id="x-nav"></div><div id="x-nav-legend"></div></div>
+      <div class="card" id="x-summary"></div>
+    </div>
+    <h2>Phases</h2>
+    <div class="card"><p class="note" id="x-phase-note"></p><div class="chart" id="x-phases"></div></div>
+    <h2>Steps of <span class="v-new">the new version</span></h2>
+    <div id="x-steps"></div>
+    <h2>The same case at other sizes</h2>
+    <div class="grid cols-2">
+      <div class="card"><h3 id="x-ctx-n-title">Time against n</h3><div class="chart" id="x-ctx-n"></div></div>
+      <div class="card"><h3 id="x-ctx-q-title">Time against q</h3><div class="chart" id="x-ctx-q"></div></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ CASES -->
+  <section class="tab" id="tab-cases">
+    <h2>MatrixIntertwiners input cases</h2>
+    <p class="lead">The solver needs an element g in the group generated by As (and the matching h for Bs) with few Frobenius blocks, ideally a cyclic one.
+      These cases vary how easy that is, and how large the intertwiner space is. Results are geometric means over all n and q that were run.</p>
+    <div class="cases" id="cases-int"></div>
+    <h2>PreservedForms group families</h2>
+    <p class="lead">All groups are given by their standard generators conjugated by a random matrix, so the forms are not in standard shape.</p>
+    <div class="cases" id="cases-pres"></div>
+    <h2>Groups from tst/interesting_groups.g</h2>
+    <p class="lead">Small fixed groups that exercised bugs or corner cases. Timings are tiny; the interesting part is what each version finds.</p>
+    <div class="table-wrap" id="cases-named"></div>
+  </section>
+
+  <!-- ============================================================ TABLE -->
+  <section class="tab" id="tab-table">
+    <div class="filters">
+      <label>Suite
+        <span class="seg" id="t-suite">
+          <button data-v="preserved" class="active">PreservedForms</button>
+          <button data-v="intertwiners">MatrixIntertwiners</button>
+        </span>
+      </label>
+      <label>Filter <input type="search" id="t-filter" placeholder="e.g. Sp, q=9, timeout"></label>
+      <label class="inline-toggle"><input type="checkbox" id="t-to"> only timeouts</label>
+      <button class="theme-toggle" id="t-csv" type="button">Download CSV</button>
+    </div>
+    <div class="table-wrap" id="t-table" style="max-height: 75vh"></div>
+  </section>
+
+  <!-- ============================================================ COMPARE VERSIONS -->
+  <section class="tab" id="tab-compare">
+    <div class="filters">
+      <label>Baseline <select id="cmp-base"></select></label>
+      <label>Details for <select id="cmp-detail"></select></label>
+      <label>Suite
+        <span class="seg" id="cmp-suite">
+          <button data-v="preserved" class="active">PreservedForms</button>
+          <button data-v="intertwiners">MatrixIntertwiners</button>
+        </span>
+      </label>
+    </div>
+    <p class="lead">Compares versions of the code: every commit that was benchmarked (and every run of a working tree with uncommitted lib/ changes).
+      Change = baseline time / version time, so above 1× the version is faster. Only cases measured for both versions are compared.
+      Add a version with <code>./run.py --versions branch --label NAME</code> after committing, or an older commit with <code>./run.py --ref COMMIT</code>.</p>
+    <div id="cmp-body"></div>
+  </section>
+
+  <!-- ============================================================ METHOD -->
+  <section class="tab" id="tab-method">
+    <div class="card prose" id="method"></div>
+  </section>
+</main>
+<footer id="footer"></footer>
+
+<script src="data.js"></script>
+<script src="history.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
