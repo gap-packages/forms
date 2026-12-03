@@ -452,7 +452,7 @@ end;
 # The other dirction of this also seems to be true. i.e. there is not intertwiner implies gcd = 1...
 # This result might also be usefull when trying to compute all scalars of forms (including degenerate forms). Another result in that direction is that for a cyclic matrix g the matrix intertwiners are polynomials in g. This is proven in "Cyclic Matrices Over Finite Fields" by Peter Neumann and Cheryl Praeger
 FORMS_FindCyclicElement := function(cent_rec)
-    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip, pool_max, store;
+    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip, pool_max, store, runs_hard_max, bad_blocks;
 
     if cent_rec.d = 1 then
         ## should never happen, always run special case made for cyclic case.
@@ -464,7 +464,14 @@ FORMS_FindCyclicElement := function(cent_rec)
     # stays singular) can only ever occupy the extra slots d+1..pool_max.
     pool_max := 2 * cent_rec.d;
     # the first pool_max - d tries only fill the pool, so they do not count against the old budget
-    runs_max := 3*cent_rec.d + 3 + (pool_max - cent_rec.d);
+    runs_max := 3*cent_rec.d + 6 + (pool_max - cent_rec.d);
+    # If the best element found within runs_max tries is still bad, keep searching up to
+    # runs_hard_max tries: an element with many Frobenius blocks makes the later linear systems
+    # about (number of blocks) * n wide (e.g. Sp+Sp n = 128: 62 blocks each instead of 1, ~10 min).
+    # "Bad" is judged by best_length, i.e. only by computed Frobenius normal forms. bad_blocks is the
+    # bound for g and h together: Log2Int(n), half the expected number of blocks of the two.
+    runs_hard_max := 4 * runs_max;
+    bad_blocks := Log2Int(cent_rec.n);
     add := function(a, b)
         return a + b;
     end;
@@ -492,7 +499,13 @@ FORMS_FindCyclicElement := function(cent_rec)
         fi;
     end;
     
-    for r in [1..runs_max] do
+    r := 0;
+    while r < runs_hard_max do
+        r := r + 1;
+        # normal budget used up and the best element is good enough: stop as before
+        if r > runs_max and best_length <= bad_blocks then
+            break;
+        fi;
         do_not_use := false;
         # pick two different elements of the whole pool, not only of the generators
         i := PseudoRandom([1..Length(known_As)]);
