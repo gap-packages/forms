@@ -8,48 +8,52 @@
   const $ = (id) => (typeof id === "string" ? document.getElementById(id) : id);   // also accepts a node
 
   // ------------------------------------------------------------------ texts
+  // How each input is constructed (gap/common.g). Only the construction: what the algorithm meets on it
+  // (Frobenius blocks of the element it used) is shown in the explorer (blockCharts).
+  const CONJ = "Bs: the As conjugated by one random invertible matrix.";
   const INT_INFO = {
-    "random": { tags: ["irreducible", "easy"], text: "Two random invertible matrices against a random conjugate. Irreducible, intertwiners form a 1-dimensional space. The favourable case: a random product is cyclic with high probability, and one or two conditions already leave a 1-dimensional kernel." },
-    "random k=5": { tags: ["irreducible", "5 generators"], text: "As above with five generators. More generators give more conditions per random vector, so the kernel shrinks faster, but each condition costs a matrix evaluation." },
-    "single": { tags: ["one generator"], text: "A single matrix against a conjugate. The code uses its one-generator formula (no random vectors): the answer is read off the Frobenius normal form. The intertwiner space has dimension at least n." },
-    "non-isomorphic": { tags: ["Hom = 0"], text: "Two unrelated random modules: no intertwiners. Often the gcd test on the minimal polynomials of corresponding elements proves this right away. Otherwise the first condition already has a trivial kernel." },
-    "S+T": { tags: ["reducible", "Hom dim 2"], text: "Direct sum of two non-isomorphic irreducibles of dimension n/2. Reducible, but cyclic elements still exist, because the two blocks have different characteristic polynomials." },
-    "non-split": { tags: ["reducible", "Hom dim 1"], text: "Block upper triangular matrices: a non-split extension of two irreducibles. Reducible but indecomposable. The MeatAxe has to work through the composition series; the cyclic element approach does not care." },
-    "S+S": { tags: ["no cyclic element", "Hom dim 4"], text: "S ⊕ S with the same irreducible S. Every group element is diag(x, x), so its minimal polynomial has degree at most n/2: no element is cyclic, and the best one has 2 Frobenius blocks. The endomorphism ring is M₂(F)." },
-    "S^4": { tags: ["no cyclic element", "Hom dim 16"], text: "Four copies of the same irreducible of dimension n/4. Every element has at least 4 Frobenius blocks, so the linear systems are 4 times wider." },
-    "regular C2^k": { tags: ["worst case", "~n/2 blocks"], text: "The regular representation of the elementary abelian group of order n = 2^k. Every element squares to 1, so its minimal polynomial has degree at most 2 and the best element has about n/2 Frobenius blocks. The linear system then has about n²/2 unknowns, the worst case for the method. The group algebra does contain cyclic elements, but the search only multiplies group elements. Hom has dimension n." },
-    "perm S_n": { tags: ["reducible", "Hom dim 2"], text: "The natural permutation module of S_n (a transposition and an n-cycle). Reducible because it fixes the all-ones vector. The n-cycle is cyclic, so this is easy for the new code." },
-    "dihedral": { tags: ["many summands", "Hom dim ≈ n/2"], text: "Permutation module of the dihedral group of order 2n. It splits into many small summands, so the intertwiner space is large (about n/2), but the rotation is a cyclic element." },
-    "non-abs. irred.": { tags: ["irreducible", "not abs. irreducible"], text: "Random matrices over GF(q²) of size n/2, written over GF(q). Irreducible but not absolutely irreducible: the endomorphism ring is GF(q²), so Hom has dimension 2. The MeatAxe has to handle the splitting field separately." },
-    "tensor 2 x m": { tags: ["irreducible", "tensor product"], text: "Generators A⊗I and I⊗B on a 2·(n/2)-dimensional tensor product. Absolutely irreducible but tensor-decomposable. Elements a⊗b are cyclic less often than random matrices." },
-    "Sp dual": { tags: ["forms use case", "Hom dim 1"], text: "Generators of Sp(n, q) (in a random basis) against their inverse transposes. This is the system PreservedForms solves: the single intertwiner is the symplectic form." },
-    "SL dual": { tags: ["forms use case", "Hom = 0"], text: "SL(n, q) against its dual: no invariant bilinear form exists. The gcd test or the first condition ends the computation." },
+    "random": { tags: ["2 generators", "Bs conjugate"], text: `As: 2 random invertible n×n matrices over GF(q). ${CONJ}` },
+    "random k=5": { tags: ["5 generators", "Bs conjugate"], text: `As: 5 random invertible n×n matrices over GF(q). ${CONJ}` },
+    "single": { tags: ["1 generator", "Bs conjugate"], text: `As: 1 random invertible n×n matrix over GF(q). ${CONJ}` },
+    "non-isomorphic": { tags: ["2 generators", "Bs independent"], text: "As: 2 random invertible n×n matrices over GF(q). Bs: 2 further random invertible n×n matrices, chosen independently of the As." },
+    "S+T": { tags: ["2 generators", "Bs conjugate"], text: `As: 2 matrices diag(X, Y), with X, Y random invertible (n/2)×(n/2) matrices, new ones for each generator. ${CONJ}` },
+    "non-split": { tags: ["2 generators", "Bs conjugate"], text: `As: 2 block upper triangular matrices [[X, Z], [0, Y]], with X, Y random invertible (n/2)×(n/2) matrices and Z a random (n/2)×(n/2) matrix, new ones for each generator. ${CONJ}` },
+    "S+S": { tags: ["2 generators", "Bs conjugate", "even n"], text: `As: 2 matrices diag(X, X), with X a random invertible (n/2)×(n/2) matrix, a new one for each generator. ${CONJ}` },
+    "S^4": { tags: ["2 generators", "Bs conjugate", "n divisible by 4"], text: `As: 2 matrices diag(X, X, X, X), with X a random invertible (n/4)×(n/4) matrix, a new one for each generator. ${CONJ}` },
+    "regular C2^k": { tags: ["k = log₂ n generators", "Bs conjugate", "n a power of 2"], text: `As: the permutation matrices of the k = log₂ n permutations x ↦ x XOR 2^(i−1) (i = 1, …, k) of {0, …, n−1}, conjugated by a random invertible matrix. ${CONJ}` },
+    "perm S_n": { tags: ["2 generators", "Bs conjugate"], text: `As: the permutation matrices of (1,2) and of the n-cycle (1,2,…,n), conjugated by a random invertible matrix. ${CONJ}` },
+    "dihedral": { tags: ["2 generators", "Bs conjugate"], text: `As: the permutation matrices of the n-cycle (1,2,…,n) and of the reflection i ↦ n+1−i, conjugated by a random invertible matrix. ${CONJ}` },
+    "non-abs. irred.": { tags: ["2 generators", "Bs conjugate", "even n, q² ≤ 2¹⁶"], text: `As: 2 random invertible (n/2)×(n/2) matrices over GF(q²), each written as an n×n matrix over GF(q) (BlownUpMat with respect to a basis of GF(q²) over GF(q)). ${CONJ}` },
+    "tensor 2 x m": { tags: ["4 generators", "Bs conjugate", "even n"], text: `As: A⊗I for 2 random invertible 2×2 matrices A, and I⊗B for 2 random invertible (n/2)×(n/2) matrices B (Kronecker products). ${CONJ}` },
+    "Sp dual": { tags: ["GAP's generators", "Bs inverse transposes", "even n"], text: "As: GAP's generators of Sp(n, q), conjugated by a random invertible matrix. Bs: the inverse transposes of the As." },
+    "SL dual": { tags: ["GAP's generators", "Bs inverse transposes"], text: "As: GAP's generators of SL(n, q), conjugated by a random invertible matrix. Bs: the inverse transposes of the As." },
   };
+  const PCONJ = "All generators are conjugated by one random invertible matrix.";
   const PRES_INFO = {
-    "Sp": { tags: ["symplectic"], text: "Symplectic group Sp(n, q). Preserves one alternating form." },
-    "SO+": { tags: ["quadratic", "even n"], text: "Orthogonal group SO⁺(n, q) of plus type. Preserves a quadratic form. In characteristic 2 the quadratic form has to be recovered from the bilinear form." },
-    "SO-": { tags: ["quadratic", "even n"], text: "Orthogonal group SO⁻(n, q) of minus type. Preserves a quadratic form." },
-    "SO odd": { tags: ["quadratic", "odd q"], text: "Orthogonal group SO(n+1, q) in odd dimension (the row label shows the real n). Only odd q." },
-    "SU": { tags: ["hermitian", "q square"], text: "Special unitary group SU(n, √q) over GF(q). Preserves a hermitian form; the bilinear search finds nothing. Only square q." },
-    "CSp": { tags: ["scalars ≠ 1"], text: "Sp(n, q) plus the similitude diag(z, …, z, 1, …, 1) with z primitive. The symplectic form is preserved only up to the scalar z, so the scalar step matters." },
-    "SL": { tags: ["no form"], text: "SL(n, q) preserves no form. Both versions have to prove that nothing exists." },
-    "Sp+Sp": { tags: ["reducible", "2 forms"], text: "Sp(n/2, q) ⊕ Sp(n/2, q), acting on two halves independently. Reducible, with a 2-dimensional space of invariant alternating forms. Master needs an irreducible group and returns nothing here, so its time is not comparable." },
-    "Sp2xSp": { tags: ["tensor product", "quadratic"], text: "Sp(2, q) ⊗ Sp(n/2, q). The tensor product of two alternating forms is symmetric, so the group preserves a quadratic form. Tensor-decomposable elements make cyclic elements rarer." },
+    "Sp": { tags: ["GAP's Sp(n, q)", "even n"], text: `GAP's generators of Sp(n, q). ${PCONJ}` },
+    "SO+": { tags: ["GAP's SO(1, n, q)", "even n"], text: `GAP's generators of SO(1, n, q) (plus type). ${PCONJ}` },
+    "SO-": { tags: ["GAP's SO(-1, n, q)", "even n"], text: `GAP's generators of SO(-1, n, q) (minus type). ${PCONJ}` },
+    "SO odd": { tags: ["GAP's SO(n+1, q)", "odd q"], text: `GAP's generators of SO(n+1, q) for even grid value n, so the dimension is odd (the row label shows the real dimension). Only odd q. ${PCONJ}` },
+    "SU": { tags: ["GAP's SU(n, √q)", "square q"], text: `GAP's generators of SU(n, √q), matrices over GF(q). Only square q. ${PCONJ}` },
+    "CSp": { tags: ["Sp(n, q) + 1 diagonal matrix", "even n, q > 2"], text: `GAP's generators of Sp(n, q) and the diagonal matrix diag(z, …, z, 1, …, 1) with n/2 entries z, a primitive element of GF(q), and n/2 entries 1. ${PCONJ}` },
+    "SL": { tags: ["GAP's SL(n, q)"], text: `GAP's generators of SL(n, q). ${PCONJ}` },
+    "Sp+Sp": { tags: ["2 × Sp(n/2, q)", "n divisible by 4"], text: `The matrices diag(g, I) and diag(I, h), with g and h GAP's generators of Sp(n/2, q) and I the identity of size n/2. ${PCONJ}` },
+    "Sp2xSp": { tags: ["Sp(2, q) and Sp(n/2, q)", "n divisible by 4"], text: `The Kronecker products g⊗I and I⊗h, with g GAP's generators of Sp(2, q), h GAP's generators of Sp(n/2, q) and I identity matrices. ${PCONJ}` },
   };
   const NAMED_INFO = {
-    G1: "Subgroup of Sp(10, 5⁴), reducible (2-dimensional form space).",
-    G2: "Reducible subgroup of U(4, 5⁴) with a 2-dimensional form space.",
-    G3: "Reducible subgroup of Ω(7, 5²) that preserves unitary and bilinear forms.",
-    G4: "Subgroup of O⁺(14, 7), irreducible but not absolutely irreducible. Hard to find a cyclic element.",
-    G5: "Subgroup of O⁻(14, 11²), irreducible but not absolutely irreducible. Hard to find a cyclic element.",
-    G6: "Reducible subgroup of U(10, 2⁸) that can land in the scalar case cA = A* for hermitian forms.",
-    G7: "Reducible subgroup of U(10, 2⁸) with several unitary forms.",
-    G8: "Like G7: several unitary forms.",
-    G9: "Sp(2, 4) ⊕ SO(1, 2, 4), conjugated. In characteristic 2 the quadratic form must be a linear combination of the bilinear forms found, so it depends on the random choices whether it is found.",
-    G83_1: "Group from issue #83.",
-    G83_2: "Group from issue #83.",
-    GP22: "Group from issue #22.",
-    Gtriv: "Trivial group over GF(5⁴), n = 10: every form is preserved.",
+    G1: "Explicit generators in tst/interesting_groups.g: a subgroup of Sp(10, 5⁴).",
+    G2: "Explicit generators in tst/interesting_groups.g: a subgroup of U(4, 5⁴).",
+    G3: "Explicit generators in tst/interesting_groups.g: a subgroup of Ω(7, 5²).",
+    G4: "Explicit generators in tst/interesting_groups.g: a subgroup of O⁺(14, 7).",
+    G5: "Explicit generators in tst/interesting_groups.g: a subgroup of O⁻(14, 11²).",
+    G6: "Explicit generators in tst/interesting_groups.g: a subgroup of U(10, 2⁸).",
+    G7: "Explicit generators in tst/interesting_groups.g: a subgroup of U(10, 2⁸).",
+    G8: "Explicit generators in tst/interesting_groups.g: a subgroup of U(10, 2⁸).",
+    G9: "The matrices diag(g, I) for g in GAP's generators of Sp(2, 4) and diag(I, h) for h in GAP's generators of SO(1, 2, 4), all conjugated by a fixed 4×4 matrix (tst/interesting_groups.g).",
+    G83_1: "Explicit generators from issue #83 (tst/interesting_groups.g).",
+    G83_2: "Explicit generators from issue #83 (tst/interesting_groups.g).",
+    GP22: "Explicit generators from issue #22 (tst/interesting_groups.g).",
+    Gtriv: "The group generated by the 10×10 identity matrix over GF(5⁴) (tst/interesting_groups.g).",
   };
 
   // ------------------------------------------------------------------ helpers
@@ -60,6 +64,7 @@
   const byNum = (a, b) => a - b;
   function fmtMs(ms) {
     if (ms == null || !isFinite(ms)) return "–";
+    if (ms === 0) return "0";
     if (ms < 1) return ms.toFixed(2) + " ms";
     if (ms < 10) return ms.toFixed(1) + " ms";
     if (ms < 1000) return Math.round(ms) + " ms";
@@ -171,11 +176,92 @@
     out.other = Math.max(0, run.total_ns / 1e6 - acc);
     return out;
   }
+  // left margin of a bar chart that fits its longest category label (12px font)
+  const labelLeft = (cats, min = 70) => Math.max(min, Math.min(300, 16 + 6.8 * Math.max(0, ...cats.map((c) => String(c.label).length))));
   const segs = (keys) => keys.map((k) => ({ key: k, label: PH[k].label, color: css(PH[k].color), help: PH[k].help }));
 
   // Frobenius block sizes [[size, count], ...] (largest first) as "33 + 31×1"; runs before 4 Dec 2026 have no sizes
   const sizesText = (sz) => (sz && sz.length ? sz.map(([d, c]) => (c === 1 ? String(d) : `${c}×${d}`)).join(" + ") : "");
   const blocksOf = (n, sz) => (n == null ? "?" : n + (sz && sz.length && !(n === 1) ? ` (${sizesText(sz)})` : ""));
+  // The Frobenius block sizes of an element, as far as the run recorded them: { sizes: [...], rest: null |
+  // {count, total} }. Runs from 4 Dec 2026 on store all sizes (g_sizes); before, only the number of
+  // blocks and the largest one (the minimal polynomial's degree): then the sizes are still known when
+  // all blocks are equal or there are two; otherwise the other blocks are only known together.
+  function blockList(n, blocks, largest, sizes) {
+    if (sizes && sizes.length) return { sizes: sizes.flatMap(([d, c]) => Array(c).fill(d)).sort((x, y) => y - x), rest: null };
+    if (!blocks || !n) return null;
+    if (blocks === 1) return { sizes: [n], rest: null };
+    if (!largest) return { sizes: [], rest: { count: blocks, total: n } };
+    if (blocks * largest === n) return { sizes: Array(blocks).fill(largest), rest: null };
+    if (blocks === 2) return { sizes: [largest, n - largest], rest: null };
+    return { sizes: [largest], rest: { count: blocks - 1, total: n - largest } };
+  }
+  // shape of an element's Frobenius blocks as text, e.g. "2 blocks of 32", "2 blocks: 255 + 1", "3 + 31 blocks of together 61"
+  function shapeText(bl) {
+    if (!bl) return "?";
+    const sz = bl.sizes;
+    if (!sz.length && bl.rest) return `${bl.rest.count} blocks (sizes not recorded in this run)`;
+    const known = sz.length === 0 ? "" : sz.every((d) => d === sz[0]) && sz.length > 1 ? `${sz.length} blocks of ${sz[0]}` : sz.length === 1 ? (bl.rest ? `largest ${sz[0]}` : `1 block (cyclic)`) : `${sz.length} blocks: ${sz.join(" + ")}`;
+    return bl.rest ? `${sz.length + bl.rest.count} blocks: ${known}, the other ${bl.rest.count} together ${bl.rest.total}` : known;
+  }
+  // number of Frobenius blocks -> one of a few buckets (segments of the block charts)
+  const BLOCK_BUCKETS = [
+    { key: "blk1", label: "1 block (cyclic)", test: (b) => b === 1, color: "--seq-7" },
+    { key: "blk2", label: "2 blocks", test: (b) => b === 2, color: "--seq-5" },
+    { key: "blk4", label: "3–4 blocks", test: (b) => b >= 3 && b <= 4, color: "--seq-4" },
+    { key: "blk8", label: "5–8 blocks", test: (b) => b >= 5 && b <= 8, color: "--seq-3" },
+    { key: "blk16", label: "9–16 blocks", test: (b) => b >= 9 && b <= 16, color: "--seq-2" },
+    { key: "blkmany", label: "more than 16 blocks", test: (b) => b > 16, color: "--seq-1" },
+    { key: "blkgcd", label: "no element (gcd test)", color: "--other", help: "The gcd test on the minimal polynomials ended the computation before an element was needed." },
+    { key: "blkto", label: "timed out", color: "--hatch", help: "The case ran out of time; no finished computation." },
+  ];
+  // the element a solve used for the As (side "g") or the Bs (side "h"): { blocks, shape } or a bucket key
+  function sideElement(s, side) {
+    if (s.gcd_exit) return { bucket: "blkgcd", shape: "no element needed (gcd test)" };
+    const b = side === "g" ? s.g_blocks : s.h_blocks;
+    if (b == null || b === 0) return null;
+    // h: runs before 4 Dec 2026 kept only its number of blocks (no largest block), later runs all sizes
+    const bl = side === "g" ? blockList(s.n, b, s.g_mindeg, s.g_sizes) : blockList(s.n, b, null, s.h_sizes);
+    return { bucket: BLOCK_BUCKETS.find((k) => k.test && k.test(b)).key, shape: shapeText(bl) };
+  }
+  // percent bars of the element shapes over the computations of the selected run and of each n (all q)
+  function blockCharts(box, items, cur, solvesOf, labels) {
+    const card = el("div", { class: "card", style: "margin-top:14px" }, [el("h3", { text: "Frobenius blocks of the elements used" }),
+      el("p", { class: "note", text: "Share of the intertwiner computations by the number of Frobenius blocks of the element they used: first for the selected run, then over all q for each n. Hover a segment for the exact block sizes." })]);
+    const grid = el("div", { class: "grid cols-2" });
+    card.appendChild(grid);
+    box.appendChild(card);
+    const ns = uniq(items.map((it) => it.n)).filter((n) => n != null).sort(byNum);
+    for (const side of ["g", "h"]) {
+      const holder = el("div", {}, [el("h3", { text: labels[side] })]);
+      const ch = el("div", { class: "chart" });
+      holder.appendChild(ch);
+      grid.appendChild(holder);
+      const catOf = (key, label, its) => {
+        const cnt = {}, shapes = {};
+        let total = 0;
+        for (const it of its) {
+          const sv = solvesOf(it);
+          const list = sv === null ? [{ bucket: "blkto", shape: "timed out" }] : sv.map((s) => sideElement(s, side)).filter(Boolean);
+          for (const e of list) {
+            cnt[e.bucket] = (cnt[e.bucket] || 0) + 1;
+            (shapes[e.bucket] = shapes[e.bucket] || {})[e.shape] = ((shapes[e.bucket] || {})[e.shape] || 0) + 1;
+            total++;
+          }
+        }
+        return total ? { key, label, cnt, shapes, total } : null;
+      };
+      const cats = [cur ? catOf("__cur", `this run (n = ${cur.n}, q = ${cur.q})`, [cur]) : null]
+        .concat(ns.map((n) => catOf("n" + n, `n = ${n}, all q`, items.filter((it) => it.n === n)))).filter(Boolean);
+      Charts.stack(ch, {
+        categories: cats, segments: BLOCK_BUCKETS.map((k) => ({ key: k.key, label: k.label, color: css(k.color), help: k.help })),
+        value: (c, sg) => c.cnt[sg.key] || 0, percent: true, hideValue: true, shareLabel: "share", left: 170,
+        segNote: (c, sg) => [sg.key === "blkto" ? `${c.cnt[sg.key]} ${c.cnt[sg.key] === 1 ? "case" : "cases"} ran out of time without a finished computation.`
+          : `${c.cnt[sg.key]} of ${c.total - (c.cnt.blkto || 0)} computations: ` + Object.entries(c.shapes[sg.key] || {}).sort((x, y) => y[1] - x[1]).map(([t, k]) => `${t} (${k}×)`).join(", ")],
+        rowNote: (c) => { const to = c.cnt.blkto || 0, k = c.total - to; return [k ? `${k} ${k === 1 ? "computation" : "computations"}` : "", to ? `${to} timed out` : ""].filter(Boolean).join(", "); }, rowNoteW: 170,
+      });
+    }
+  }
   // degrees of the candidates' minimal polynomials (n = the candidate is cyclic)
   function candText(s) {
     const d = s.cand_degs || [];
@@ -558,51 +644,60 @@
     box.style.maxHeight = "none";
   }
 
-  // share of each phase in the summed time of the runs (a 4-minute run weighs more than a 10 ms one, so
-  // the bars say where the time of the table's cases goes). _ms: the summed time, _n: number of runs
-  function meanShares(runs, keys) {
-    const acc = {};
-    for (const k of keys) acc[k] = 0;
-    let n = 0, all = 0;
-    for (const run of runs) {
-      const ph = phaseMs(run, keys);
-      const tot = sum(keys.map((k) => ph[k]));
+  // Phase shares of a group of cases: the MEAN of the per-case shares, so every case counts once, as in
+  // the geometric-mean speed-ups and the median times of the tables (shares of the summed time were
+  // dominated by the few largest cases). Non-enumerable extras: _n cases, _ms summed time, _max longest
+  // case, _med median case, _sum[k] summed time of step k.
+  function shareStats(phs, keys) {
+    const acc = {}, tsum = {};
+    for (const k of keys) { acc[k] = 0; tsum[k] = 0; }
+    const tots = [], cases = [];
+    for (const ph of phs) {
+      const tot = sum(keys.map((k) => ph[k] || 0));
       if (!(tot > 0)) continue;
-      for (const k of keys) acc[k] += ph[k];
-      all += tot;
-      n++;
+      for (const k of keys) { acc[k] += (ph[k] || 0) / tot; tsum[k] += ph[k] || 0; }
+      tots.push(tot);
+      cases.push(ph);
     }
+    const n = tots.length;
     if (!n) return null;
-    for (const k of keys) acc[k] /= all;
-    Object.defineProperty(acc, "_ms", { value: all });
+    for (const k of keys) acc[k] /= n;
+    Object.defineProperty(acc, "_ms", { value: sum(tots) });
     Object.defineProperty(acc, "_n", { value: n });
+    Object.defineProperty(acc, "_max", { value: Math.max(...tots) });
+    Object.defineProperty(acc, "_med", { value: median(tots) });
+    Object.defineProperty(acc, "_sum", { value: tsum });
+    Object.defineProperty(acc, "_cases", { value: cases });
+    Object.defineProperty(acc, "_keys", { value: keys });
     return acc;
   }
+  // the same statistics over the steps not hidden in the chart legends (Charts.isHidden): shares among
+  // the visible steps per case, then averaged; times (median, longest, sum) of the visible steps only
+  function visStats(sh) {
+    if (!sh || !sh._cases) return sh;
+    const vis = sh._keys.filter((k) => !Charts.isHidden(k));
+    const tag = vis.join("|");
+    if (sh._vis && sh._vis.tag === tag) return sh._vis.st;
+    const st = vis.length === sh._keys.length ? sh : shareStats(sh._cases.map((ph) => { const o = {}; for (const k of vis) o[k] = ph[k] || 0; return o; }), vis)
+      || Object.assign({}, { _n: 0, _ms: 0, _max: 0, _med: 0 });
+    if (st !== sh) Object.defineProperty(st, "_partial", { value: true });
+    Object.defineProperty(sh, "_vis", { value: { tag, st }, configurable: true, writable: true });
+    return st;
+  }
+  const meanShares = (runs, keys) => shareStats(runs.map((run) => phaseMs(run, keys)), keys);
+
+  // tooltip note of a share bar
+  const sumNote = (sh) => sh._n ? `Mean share over ${sh._n} ${sh._n === 1 ? "case" : "cases"} (each case counts once). Median case ${fmtMs(sh._med)}, longest ${fmtMs(sh._max)}, all together ${fmtMs(sh._ms)}${sh._partial ? " (hidden steps not counted)" : ""}.` : "Only hidden steps.";
+  // MatrixIntertwiners inputs both sides finished (phase charts of the two sides cover the same inputs)
+  const intBoth = (x) => !!(x.r.run && (INT_VS_OLD ? x.ref && x.ref.run : mtxPhaseMs(x.r, x.mtx)));
 
   // phase shares of the MatrixIntertwiners reference: OLD's MatrixIntertwiners, or the MeatAxe
   function refShares(xs) {
     // finished runs only, like NEW's side (a stopped run's phases are not a whole run)
     return INT_VS_OLD ? meanShares(xs.map((x) => x.ref && x.ref.run).filter(Boolean), INT_PH) : mtxShares(xs);
   }
-  // shares of the MeatAxe steps in the summed MeatAxe time over MatrixIntertwiners inputs
-  function mtxShares(xs) {
-    const acc = { m_irr: 0, m_hom: 0, mtx_total: 0 };
-    let n = 0, all = 0;
-    for (const x of xs) {
-      const ph = mtxPhaseMs(x.r, x.mtx);
-      if (!ph) continue;
-      const tot = ph.m_irr + ph.m_hom + ph.mtx_total;
-      if (!(tot > 0)) continue;
-      for (const k in acc) acc[k] += ph[k];
-      all += tot;
-      n++;
-    }
-    if (!n) return null;
-    for (const k in acc) acc[k] /= all;
-    Object.defineProperty(acc, "_ms", { value: all });
-    Object.defineProperty(acc, "_n", { value: n });
-    return acc;
-  }
+  // mean shares of the MeatAxe steps over MatrixIntertwiners inputs
+  const mtxShares = (xs) => shareStats(xs.map((x) => mtxPhaseMs(x.r, x.mtx)).filter(Boolean), MTX_PH);
 
   // small inline stacked bar of phase shares, with a tooltip listing all phases
   function miniStack(shares, keys, width, height) {
@@ -627,8 +722,8 @@
     });
     const wrap = el("span", { style: "display:inline-block;vertical-align:middle" }, [svg]);
     Charts.attachTooltip(wrap, () => ({
-      title: `share of the summed running time${shares._n ? ` of ${shares._n} runs (${fmtMs(shares._ms)})` : ""}`,
-      rows: keys.filter((k) => shares[k] > 0).sort((a, b) => shares[b] - shares[a]).map((k) => ({ label: PH[k].label, value: (100 * shares[k]).toFixed(1) + "%" + (shares._ms ? ` · ${fmtMs(shares[k] * shares._ms)}` : ""), color: css(PH[k].color) })),
+      title: shares._n ? `mean share over ${shares._n} ${shares._n === 1 ? "case" : "cases"} (each case counts once); median case ${fmtMs(shares._med)}` : "share",
+      rows: keys.filter((k) => shares[k] > 0).sort((a, b) => shares[b] - shares[a]).map((k) => ({ label: PH[k].label, value: (100 * shares[k]).toFixed(1) + "%", color: css(PH[k].color) })),
     }));
     return wrap;
   }
@@ -739,9 +834,11 @@
     const vals = uniq(items.map((x) => x[dim])).sort(byNum);
     const cats = vals.map((v) => {
       const runs = items.filter((x) => x[dim] === v).map(runOf).filter(Boolean);
-      return { key: v, label: `${labelPrefix} = ${v}`, sh: meanShares(runs, keys), note: `${runs.length} runs` };
+      const sh = meanShares(runs, keys);
+      return { key: v, label: `${labelPrefix} = ${v}`, sh, note: () => sumNote(visStats(sh)) };
     }).filter((c) => c.sh);
-    Charts.stack(container, { categories: cats, segments: segs(keys), value: (c, s) => c.sh[s.key], percent: true, timeOf: (c, s) => c.sh._ms * c.sh[s.key], format: fmtMs, left: 70 });
+    Charts.stack(container, { categories: cats, segments: segs(keys), value: (c, s) => (Charts.isHidden(s.key) ? c.sh[s.key] : visStats(c.sh)[s.key]), percent: true, hideValue: true, shareLabel: "mean share", left: 70,
+      rowNote: (c) => `median ${fmtMs(visStats(c.sh)._med)}`, rowNoteW: 110 });
   }
 
   function expandFamily(panel, r) {
@@ -772,8 +869,8 @@
       [NEWN, meanShares(ps.map(bRun).filter(Boolean), BRANCH_PH), BRANCH_PH, r.t1],
       [OLDN, meanShares(ps.map(mRun).filter(Boolean), OLD_PH), OLD_PH, r.t2],
     ], g));
-    const c1 = card(`${NEWN}: phases by n`, "Share of the summed time over all q."), c2 = card(`${NEWN}: phases by q`, "Share of the summed time over all n.");
-    const c3 = ps.length ? card(`${OLDN}: phases by n`, "Share of the summed time over all q, comparable cases only.") : null;
+    const c1 = card(`${NEWN}: phases by n`, "Mean share over all q (each case counts once)."), c2 = card(`${NEWN}: phases by q`, "Mean share over all n (each case counts once).");
+    const c3 = ps.length ? card(`${OLDN}: phases by n`, "Mean share over all q (each case counts once), comparable cases only.") : null;
     sharesBy(c1, all, "pn", bRun, BRANCH_PH, "n");
     sharesBy(c2, all, "pq", bRun, BRANCH_PH, "q");
     if (c3) sharesBy(c3, ps, "pn", mRun, OLD_PH, "n");
@@ -790,10 +887,10 @@
     g.appendChild(facts);
   }
 
-  // rows: [name, shares, phaseKeys, median ms]; bar length is proportional to the median time
+  // rows: [name, shares, phaseKeys, median ms]; bar length is the median time, colours the mean shares
   function compareCard(title, rows, g) {
     const cmp = el("div", { class: "card" }, [el("h3", { text: title }),
-      el("p", { class: "note", text: "Comparable cases only. Bar length: median running time over all n and q. Colours: share of each phase in the summed time. Hover a bar for every phase." })]);
+      el("p", { class: "note", text: "Comparable cases only, the same ones for both. Bar length: time of the median case. Colours: mean share of each phase over these cases (each case counts once). Hover a bar for every phase." })]);
     const top3 = (sh, keys) => keys.filter((k) => sh[k] > 0).sort((a, b) => sh[b] - sh[a]).slice(0, 3)
       .map((k) => `${PH[k].label} ${Math.round(100 * sh[k])}%`).join(" · ");
     const maxW = Math.max(140, Math.min(360, (g.clientWidth || 800) / 2 - 200));
@@ -801,7 +898,7 @@
     for (const [name, sh, keys, t] of rows) {
       if (!sh || !t) continue;
       cmp.appendChild(el("div", { class: "cmp-row" }, [
-        el("div", { class: "cmp-label" }, [el("b", { text: name }), el("span", { class: "meta", text: " " + fmtMs(t) })]),
+        el("div", { class: "cmp-label" }, [el("b", { text: name }), el("div", { class: "meta", text: `median ${fmtMs(t)}` })]),
         miniStack(sh, keys, Math.max(6, (maxW * t) / tmax), 14),
         el("div", { class: "meta", text: keys.length > 1 ? top3(sh, keys) : "" }),
       ]));
@@ -828,12 +925,12 @@
       return ch;
     };
     g.appendChild(compareCard(`${INTN} and ${REFN} compared`, [
-      [INTN, r.shares, INT_PH, r.t1],
+      [INTN, r.pairShares, INT_PH, r.t1],
       [REFN, r.mtxShares, REF_PH, r.t2],
     ], g));
     const runOf = (x) => x.r.run;
-    sharesBy(card("Phases by n", "Share of the summed time over all q."), xs, "pn", runOf, INT_PH, "n");
-    sharesBy(card("Phases by q", "Share of the summed time over all n."), xs, "pq", runOf, INT_PH, "q");
+    sharesBy(card("Phases by n", "Mean share over all q (each case counts once)."), xs, "pn", runOf, INT_PH, "n");
+    sharesBy(card("Phases by q", "Mean share over all n (each case counts once)."), xs, "pq", runOf, INT_PH, "q");
     // time against MTX by n (medians over q)
     const ns = uniq(xs.map((x) => x.pn)).sort(byNum);
     Charts.lines(card("Median time against n", "Median over all q, log-log scale."), {
@@ -892,6 +989,17 @@
     const tPres = PAIRS.filter((p) => p.status === "timeout");
     const tInt = INTS.filter((x) => x.timeout);
     const tIntAll = INTS.filter((x) => x.timeout || x.reftimeout);   // the card counts cases, like tPres
+    // split into disjoint parts, so that the numbers add up to the card's count
+    const mineTO = (x) => (INT_VS_OLD ? x.timeout : toCode(x.r) === "MatrixIntertwiners");
+    const notRun = tIntAll.filter((x) => !mineTO(x) && !x.reftimeout && x.r.not_run);
+    const unattr = tIntAll.filter((x) => !mineTO(x) && !x.reftimeout && !x.r.not_run);
+    const bothTO = tIntAll.filter((x) => mineTO(x) && x.reftimeout);
+    const intToText = [
+      tIntAll.some(mineTO) ? `${tIntAll.filter(mineTO).length} timed out in ${INT_VS_OLD ? NEWN : "MatrixIntertwiners"}${bothTO.length ? ` (${bothTO.length === tIntAll.filter(mineTO).length ? "all" : bothTO.length + " of them"} in ${INT_VS_OLD ? OLDN : "the MeatAxe"} too)` : ""}` : "",
+      tIntAll.some((x) => x.reftimeout && !mineTO(x)) ? `${tIntAll.filter((x) => x.reftimeout && !mineTO(x)).length} only in ${INT_VS_OLD ? OLDN : "the MeatAxe"}` : "",
+      notRun.length ? `${notRun.length} not run (a smaller n already timed out)` : "",
+      unattr.length ? `${unattr.length} not attributed` : "",
+    ].filter(Boolean).join(", ");
 
     const k = $("kpis");
     Charts.clear(k);
@@ -903,11 +1011,22 @@
       `${OLD_IS_MASTER ? "mostly reducible groups, where master returns nothing. " : ""}Fewer forms than ${OLDN}: ${fewer.length}`,
       fewer.length ? ["bad", `${fewer.length} with fewer forms`] : ["good", `never fewer forms than ${OLDN}`]));
     const bad = invalid.length + wrongInt.length;
+    // how the intertwiner bases were checked (check_kind is written by run.py)
+    const ck = (x) => x.r.check_kind || "";
+    const nSpan = INTS.filter((x) => ck(x) === "span").length;
+    const nDim = INTS.filter((x) => ck(x) && ck(x) !== "span" && !/not compared/.test(ck(x))).length;
+    const nIndep = INTS.filter((x) => ck(x) !== "span" && !/not compared/.test(ck(x)) && /independent/.test(ck(x))).length;
+    const nNot = INTS.filter((x) => /not compared/.test(ck(x))).length;
+    const intCheckText = [
+      nSpan ? `${nSpan} have the same span as the MeatAxe's basis` : "",
+      nDim ? `${nDim} were checked to intertwine${nIndep ? ` (${nIndep} of them also to be linearly independent)` : ""} and have the dimension the MeatAxe finds` : "",
+      nNot ? `${nNot} were checked to intertwine, but not compared, because the MeatAxe timed out` : "",
+    ].filter(Boolean).join("; ") || "none checked";
     k.appendChild(kpi("Correctness checks", bad ? String(bad) + " failed" : "all passed",
-      `every returned form is checked with ScalarsOfPreservedForm; every intertwiner basis is compared with the MeatAxe (${INTS.filter((x) => x.r.check_kind === "span").length} by span, ${INTS.filter((x) => x.r.check_kind && x.r.check_kind !== "span" && !/not compared/.test(x.r.check_kind)).length} by dimension${INTS.some((x) => /not compared/.test(x.r.check_kind || "")) ? `, ${INTS.filter((x) => /not compared/.test(x.r.check_kind || "")).length} not at all because the MeatAxe timed out` : ""})${INT_VS_OLD ? `, and its dimension with ${OLDN}` : ""}`,
+      `every returned form is checked with ScalarsOfPreservedForm. Intertwiner bases: ${intCheckText}${INT_VS_OLD ? `; the dimension is also compared with ${OLDN}` : ""}.`,
       bad ? ["bad", `${invalid.length} invalid forms, ${wrongInt.length} wrong intertwiner spaces`] : ["good", "no wrong results"]));
     const toCard = kpi("Timeouts and errors", String(tPres.length + tIntAll.length),
-      `PreservedForms: ${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}. MatrixIntertwiners: ${INT_VS_OLD ? `${tInt.length} in ${NEWN}, ${INTS.filter((x) => x.reftimeout).length} in ${OLDN}` : `${tInt.filter((x) => toCode(x.r) === "MatrixIntertwiners").length} in MatrixIntertwiners, ${INTS.filter((x) => x.reftimeout).length} in the MeatAxe${tInt.some((x) => !toCode(x.r)) ? `, ${tInt.filter((x) => !toCode(x.r) && x.r.not_run).length ? `${tInt.filter((x) => !toCode(x.r) && x.r.not_run).length} not run (a smaller n already timed out)` : ""}${tInt.some((x) => !toCode(x.r) && !x.r.not_run) ? `, ${tInt.filter((x) => !toCode(x.r) && !x.r.not_run).length} not attributed` : ""}` : ""}`}${INT_UNMEASURED.length ? ` (${INT_UNMEASURED.length} more inputs were not measured in one run because the MeatAxe timed out first; they are left out)` : ""}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
+      `PreservedForms: ${tPres.length} ${tPres.length === 1 ? "case" : "cases"} (${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}). MatrixIntertwiners: ${tIntAll.length} inputs, each counted once: ${intToText}${INT_UNMEASURED.length ? ` (${INT_UNMEASURED.length} more inputs were not measured in one run because the MeatAxe timed out first; they are left out)` : ""}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
       tPres.length + tIntAll.length ? ["warn", "click to list them"] : ["good", "none"]);
     if (tPres.length + tIntAll.length) {
       toCard.classList.add("clickable");
@@ -950,11 +1069,13 @@
     // phase breakdown (also used to be on the suite tabs; kept here, near the top)
     const toPres = (f) => () => { state.sumOpen["sum-pres"] = f; go("pres"); };
     const toInt = (c) => () => { state.sumOpen["sum-int"] = c; go("int"); };
+    // both charts of a suite cover the same cases (both finished, same result), so their sums can be compared
+    const presBoth = (p) => p.comparable && p.branch && p.branch.run && p.master && p.master.run;
     const presRows = (version) => FAMS.map((f) => ({ key: f, label: f, onClick: toPres(f),
-      items: bigOnly(GRID.filter((p) => p.fam === f && (version === "branch" || p.status !== "more")), (p) => p.fam).map((p) => p[version] && p[version].run).filter(Boolean) }));
+      items: bigOnly(GRID.filter((p) => p.fam === f && presBoth(p)), (p) => p.fam).map((p) => p[version].run) }));
     phaseBreakdown("ov-phase-branch", presRows("branch"), BRANCH_PH, (runs) => meanShares(runs, BRANCH_PH));
     phaseBreakdown("ov-phase-master", presRows("master"), OLD_PH, (runs) => meanShares(runs, OLD_PH));
-    const intRows = CASES.map((c) => ({ key: c, label: c, onClick: toInt(c), items: bigOnly(INTS.filter((x) => x.case === c), (x) => x.case) }));
+    const intRows = CASES.map((c) => ({ key: c, label: c, onClick: toInt(c), items: bigOnly(INTS.filter((x) => x.case === c && intBoth(x)), (x) => x.case) }));
     phaseBreakdown("ov-phase-int", intRows, INT_PH, (xs) => meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH));
     phaseBreakdown("ov-phase-mtx", intRows, REF_PH, refShares);
 
@@ -1318,8 +1439,10 @@
     const cats = rows.map((r) => ({ key: r.key, label: r.label, sh: shares(r.items), onClick: r.onClick })).filter((c) => c.sh);
     const allSh = shares(rows.flatMap((r) => r.items));
     if (allSh) cats.push({ key: "__all", label: "all", sh: allSh });
+    for (const c of cats) c.note = () => sumNote(visStats(c.sh));
     const used = keys.filter((k) => cats.some((c) => c.sh[k] > 0));
-    Charts.stack($(id), { categories: cats, segments: segs(used), value: (c, sg) => c.sh[sg.key], percent: true, timeOf: (c, sg) => c.sh._ms * c.sh[sg.key], format: fmtMs, left: 118 });
+    Charts.stack($(id), { categories: cats, segments: segs(used), value: (c, sg) => (Charts.isHidden(sg.key) ? c.sh[sg.key] : visStats(c.sh)[sg.key]), percent: true, hideValue: true, shareLabel: "mean share", left: 118,
+      rowNote: (c) => `median ${fmtMs(visStats(c.sh)._med)}`, rowNoteW: 110 });
   }
   // only the two largest n of a family / case (the phase mix changes with n)
   function bigOnly(list, groupOf) {
@@ -1343,7 +1466,7 @@
     summaryTable("sum-pres", [
       { label: "family", get: (r) => r.key },
       { label: "geo. mean", num: true, get: (r) => (r.nok || !r.more ? ratioBadge(r.g) : el("span", { class: "meta", text: "not comparable", title: `${OLDN} returns fewer forms for these groups, so no speed-up is computed` })), title: `Geometric mean of ${OLDN} time / ${NEWN} time over comparable cases.` },
-      { label: `time per phase (${NEWN})`, get: (r) => miniStack(r.shares, BRANCH_PH), title: "share of each algorithm step in the summed running time of the runs; hover for numbers, click the row for more" },
+      { label: `time per phase (${NEWN})`, get: (r) => miniStack(r.shares, BRANCH_PH), title: "mean share of each algorithm step over the cases (each case counts once); hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `${NEWN} faster`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : (r.more && !r.nok ? `${OLDN} finds fewer forms${OLD_IS_MASTER ? " (reducible)" : ""}` : "–") },
@@ -1427,12 +1550,13 @@
       const xs = INTS.filter((x) => x.case === c);
       return Object.assign({ key: c, to: xs.filter((x) => x.timeout).length, wrong: xs.filter((x) => x.ok === false).length,
         dim: uniq(xs.map((x) => x.r.dim).filter((d) => d != null)).sort(byNum),
-        shares: meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH), mtxShares: refShares(xs) }, summaryStats(xs, ["mine", "mtx"]));
+        shares: meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH),
+        pairShares: meanShares(xs.filter(intBoth).map((x) => x.r.run), INT_PH), mtxShares: refShares(xs.filter(intBoth)) }, summaryStats(xs, ["mine", "mtx"]));
     });
     summaryTable("sum-int", [
       { label: "case", get: (r) => r.key },
       { label: "geo. mean", num: true, get: (r) => ratioBadge(r.g) },
-      { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "share of each algorithm step in the summed running time of the runs; hover for numbers, click the row for more" },
+      { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "mean share of each algorithm step over the cases (each case counts once); hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `faster than ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : "–" },
@@ -1591,7 +1715,111 @@
     renderExContext(items, cur, named);
   }
 
-  // GAP code that rebuilds the input of the selected run with the benchmark's own generators and seed
+  // GAP code that rebuilds the input of the selected run, written out in plain GAP (no benchmark helper
+  // functions). The random calls are made in the same order as in gap/common.g (BenchPreservedCase,
+  // BenchIntertwinerInput), so with the same seed the snippet builds exactly the benchmark's input.
+  const GAP_FAMILY = {
+    "Sp": ["gens := GeneratorsOfGroup(Sp(n, q));;"],
+    "SO+": ["gens := GeneratorsOfGroup(SO(1, n, q));;   # plus type"],
+    "SO-": ["gens := GeneratorsOfGroup(SO(-1, n, q));;   # minus type"],
+    "SO odd": ["gens := GeneratorsOfGroup(SO(n, q));;   # odd dimension n"],
+    "SU": ["gens := GeneratorsOfGroup(SU(n, r));;   # matrices over GF(r^2) = GF(q)"],
+    "CSp": [
+      "z := PrimitiveRoot(F);;",
+      "D := DiagonalMat(Concatenation(ListWithIdenticalEntries(n/2, z), ListWithIdenticalEntries(n/2, One(F))));;",
+      "gens := Concatenation(GeneratorsOfGroup(Sp(n, q)), [D]);;",
+    ],
+    "SL": ["gens := GeneratorsOfGroup(SL(n, q));;"],
+    "Sp+Sp": [
+      "m := n/2;; I := IdentityMat(m, F);;",
+      "gens := Concatenation(List(GeneratorsOfGroup(Sp(m, q)), g -> DirectSumMat(g, I)),",
+      "                      List(GeneratorsOfGroup(Sp(m, q)), h -> DirectSumMat(I, h)));;",
+    ],
+    "Sp2xSp": [
+      "m := n/2;;",
+      "gens := Concatenation(List(GeneratorsOfGroup(Sp(2, q)), g -> KroneckerProduct(g, IdentityMat(m, F))),",
+      "                      List(GeneratorsOfGroup(Sp(m, q)), h -> KroneckerProduct(IdentityMat(2, F), h)));;",
+    ],
+  };
+  const CONJ_GAP = [
+    "P := RandomInvertibleMat(n, F);;                # Bs: the As in a random basis",
+    "Bs := List(As, a -> P^-1 * a * P);;",
+  ];
+  const GAP_INPUT = {
+    "random": ["As := List([1..2], i -> RandomInvertibleMat(n, F));;", ...CONJ_GAP],
+    "random k=5": ["As := List([1..5], i -> RandomInvertibleMat(n, F));;", ...CONJ_GAP],
+    "single": ["As := [RandomInvertibleMat(n, F)];;", ...CONJ_GAP],
+    "non-isomorphic": [
+      "As := List([1..2], i -> RandomInvertibleMat(n, F));;",
+      "Bs := List([1..2], i -> RandomInvertibleMat(n, F));;",
+    ],
+    "S+T": [
+      "m := QuoInt(n, 2);;",
+      "As := List([1..2], i -> DirectSumMat(RandomInvertibleMat(m, F), RandomInvertibleMat(n - m, F)));;",
+      ...CONJ_GAP,
+    ],
+    "non-split": [
+      "m := QuoInt(n, 2);;",
+      "BlockUpper := function(X, Z, Y)   # the matrix [[X, Z], [0, Y]]",
+      "  local M;",
+      "  M := NullMat(n, n, F);",
+      "  M{[1..m]}{[1..m]} := X;  M{[1..m]}{[m+1..n]} := Z;  M{[m+1..n]}{[m+1..n]} := Y;",
+      "  return M;",
+      "end;;",
+      "As := List([1..2], i -> BlockUpper(RandomInvertibleMat(m, F), RandomMat(m, n - m, F), RandomInvertibleMat(n - m, F)));;",
+      ...CONJ_GAP,
+    ],
+    "S+S": [
+      "m := n/2;;",
+      "As := List([1..2], function(i) local X; X := RandomInvertibleMat(m, F); return DirectSumMat(X, X); end);;",
+      ...CONJ_GAP,
+    ],
+    "S^4": [
+      "m := n/4;;",
+      "As := List([1..2], function(i) local X; X := RandomInvertibleMat(m, F); return DirectSumMat(X, X, X, X); end);;",
+      ...CONJ_GAP,
+    ],
+    "regular C2^k": [
+      "k := Log(n, 2);;",
+      "# the permutation x -> x XOR 2^i of {0, ..., n-1}, shifted to {1, ..., n}",
+      "flip := i -> PermList(List([0..n-1], function(x) if QuoInt(x, 2^i) mod 2 = 0 then return x + 2^i + 1; else return x - 2^i + 1; fi; end));;",
+      "As := List([0..k-1], i -> PermutationMat(flip(i), n, F));;",
+      "P := RandomInvertibleMat(n, F);; As := List(As, a -> P^-1 * a * P);;   # random basis",
+      ...CONJ_GAP,
+    ],
+    "perm S_n": [
+      "As := List([(1,2), PermList(Concatenation([2..n], [1]))], g -> PermutationMat(g, n, F));;   # (1,2) and the n-cycle",
+      "P := RandomInvertibleMat(n, F);; As := List(As, a -> P^-1 * a * P);;   # random basis",
+      ...CONJ_GAP,
+    ],
+    "dihedral": [
+      "As := List([PermList(Concatenation([2..n], [1])), PermList(Reversed([1..n]))], g -> PermutationMat(g, n, F));;   # n-cycle and reflection",
+      "P := RandomInvertibleMat(n, F);; As := List(As, a -> P^-1 * a * P);;   # random basis",
+      ...CONJ_GAP,
+    ],
+    "non-abs. irred.": [
+      "m := n/2;; K := GF(q^2);;",
+      "B := Basis(AsVectorSpace(F, K));;                # GF(q^2) as a vector space over GF(q)",
+      "As := List([1..2], i -> BlownUpMat(B, RandomInvertibleMat(m, K)));;",
+      ...CONJ_GAP,
+    ],
+    "tensor 2 x m": [
+      "m := n/2;;",
+      "As := Concatenation(List([1..2], i -> KroneckerProduct(RandomInvertibleMat(2, F), IdentityMat(m, F))),",
+      "                    List([1..2], i -> KroneckerProduct(IdentityMat(2, F), RandomInvertibleMat(m, F))));;",
+      ...CONJ_GAP,
+    ],
+    "Sp dual": [
+      "As := GeneratorsOfGroup(Sp(n, q));;",
+      "P := RandomInvertibleMat(n, F);; As := List(As, a -> P^-1 * a * P);;   # random basis",
+      "Bs := List(As, a -> TransposedMat(a^-1));;",
+    ],
+    "SL dual": [
+      "As := GeneratorsOfGroup(SL(n, q));;",
+      "P := RandomInvertibleMat(n, F);; As := List(As, a -> P^-1 * a * P);;   # random basis",
+      "Bs := List(As, a -> TransposedMat(a^-1));;",
+    ],
+  };
   function gapCode(cur) {
     const x = state.x;
     const pres = x.suite === "preserved";
@@ -1604,20 +1832,29 @@
     ];
     if (pres) lines.push(OLD_IS_MASTER ? `#   ${OLDN}: gap --packagedirs benchmarking/.cache/master   (created by run.py)` : `#   ${OLDN}: gap --packagedirs <directory containing that version of forms/> (run.py --ref extracts it to benchmarking/.cache/ref-<commit>)`);
     lines.push("LoadPackage(\"forms\");;");
-    lines.push("ReadPackage(\"forms\", \"benchmarking/gap/common.g\");;   # BenchSeed and the case generators");
     if (!cur) return lines.concat(["# no run selected"]).join("\n");
+    const seedLines = (s, what) => [`Reset(GlobalMersenneTwister, ${s});; Reset(GlobalRandomSource, ${s});;   # ${what}`];
     if (named) {
       lines.push("ReadPackage(\"forms\", \"tst/interesting_groups.g\");;");
       lines.push(`G := ${x.fam.slice(6)};;`);
       lines.push("F := DefaultFieldOfMatrixGroup(G);;");
-    } else if (pres) {
-      lines.push(`data := BenchPreservedCase("${x.fam}", ${cur.pn}, ${cur.pq}, ${seed});;   # n = ${cur.n}, random basis change`);
-      lines.push("G := Group(data.gens);; F := data.F;;");
     } else {
-      lines.push(`data := BenchIntertwinerInput("${x.fam}", ${cur.pn}, ${cur.pq}, ${seed});;`);
-      lines.push("As := data.As;; Bs := data.Bs;; F := data.F;;");
+      const body = pres ? GAP_FAMILY[x.fam] : GAP_INPUT[x.fam];
+      if (!body) return lines.concat([`# no GAP code for "${x.fam}"`]).join("\n");
+      lines.push("");
+      lines.push(`n := ${cur.n};; q := ${cur.pq};; F := GF(q);;`);
+      if (pres && x.fam === "SU") lines.push(`r := ${Math.round(Math.sqrt(cur.pq))};;`);
+      if (seed != null) lines.push(...seedLines(seed, "the random state the benchmark used for this input"));
+      lines.push(...body);
+      if (pres) {
+        lines.push("P := RandomInvertibleMat(n, F);;                # random basis change");
+        lines.push("G := Group(List(gens, g -> ImmutableMatrix(F, P^-1 * g * P)));;");
+      } else {
+        lines.push("As := List(As, a -> ImmutableMatrix(F, a));; Bs := List(Bs, b -> ImmutableMatrix(F, b));;");
+      }
     }
-    if (seed != null) lines.push(`BenchSeed(${seed} + 1000);;   # random state of the first timed repetition`);
+    lines.push("");
+    if (seed != null) lines.push(...seedLines(`${seed} + 1000`, "random state of the first timed repetition"));
     if (pres) {
       lines.push("forms := PreservedForms(G);");
       lines.push("List(forms, f -> ScalarsOfPreservedForm(G, f));   # check");
@@ -1670,7 +1907,7 @@
       (bPart || mPart ? ` A bar marked "until stopped" is the repetition that ran into the time limit: its phases up to the kill (the last ${Math.max(bPart ? bPr.snapshot_age_s || 0 : 0, mPart ? mPr.snapshot_age_s || 0 : 0)} s booked to the phase that was running then).` : "");
     const cats = [...runBars(p.branch, NEWN, BRANCH_PH), ...runBars(p.master, OLDN, OLD_PH)];
     const allKeys = uniq([...BRANCH_PH.filter((k) => k !== "other"), ...OLD_PH.filter((k) => k !== "other"), "other"]);
-    Charts.stack($("x-phases"), { categories: cats, segments: segs(allKeys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 70 });
+    Charts.stack($("x-phases"), { categories: cats, segments: segs(allKeys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: labelLeft(cats) });
     // steps
     const box = $("x-steps");
     Charts.clear(box);
@@ -1689,6 +1926,8 @@
     const fromRun = p.solves.length > 0;
     const solves = fromRun ? p.solves : st.solves;
     exSolveCards(g, solves, !fromRun && st.stopped);
+    blockCharts(box, exItems(), p, (it) => (it.branch && it.branch.run ? it.branch.run.solves || [] : it.btimeout ? null : []),
+      { g: "g: element of the group", h: "h: the matching element on the dual side" });
     box.appendChild(el("div", { style: "margin-top:14px" }, [solveTable(solves, { stopped: !fromRun && st.stopped })]));
   }
 
@@ -1705,14 +1944,14 @@
       ["n, q, generators", `${xi.n}, ${xi.q}, ${r.ngens || "?"}`],
       ["module", r.irreducible == null ? "–" : r.irreducible ? (r.abs_irreducible ? "absolutely irreducible" : "irreducible, not absolutely irreducible") : "reducible"],
       ["Hom dimension", r.dim != null ? `${r.dim} (MeatAxe: ${r.mtx_dim}${INT_VS_OLD ? `, ${OLDN}: ${o.dim != null ? o.dim : "–"}` : ""})` : "–"],
-      ["check", xi.ok == null ? "–" : xi.ok ? statusBadge("good", `same space as the MeatAxe (compared by ${r.check_kind})`) : statusBadge("bad", "differs from the MeatAxe")],
+      ["check", xi.ok == null ? "–" : xi.ok ? statusBadge("good", r.check_kind === "span" ? "same space as the MeatAxe's" : `passed: ${r.check_kind}`) : statusBadge("bad", "differs from the MeatAxe")],
     ].filter(Boolean));
     $("x-phase-note").textContent = `Time per phase of ${INTN} against ${INT_VS_OLD ? OLDN : "the MeatAxe"}, on the same scale.`;
     const cats = runBars(r, INTN, INT_PH);
     if (INT_VS_OLD) {
       cats.push(...runBars(o, OLDN, INT_PH));
     } else if (xi.mtx) cats.push({ key: "mtx", label: "MeatAxe", ph: mtxPhaseMs(r, xi.mtx) });
-    Charts.stack($("x-phases"), { categories: cats, segments: segs([...INT_PH, ...MTX_PH.filter((k) => cats.some((c) => c.ph[k] > 0))]), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 130 });
+    Charts.stack($("x-phases"), { categories: cats, segments: segs([...INT_PH, ...MTX_PH.filter((k) => cats.some((c) => c.ph[k] > 0))]), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: labelLeft(cats) });
     const box = $("x-steps");
     Charts.clear(box);
     const st = stepsOf(r, INTN);
@@ -1721,6 +1960,8 @@
     box.appendChild(g);
     const solves = st.solves;
     exSolveCards(g, solves, st.stopped);
+    blockCharts(box, exItems().filter((it) => !it.r.not_run), xi, (it) => (it.r.run ? it.r.run.solves || [] : it.timeout ? null : []),
+      { g: "g: element for the As", h: "h: element for the Bs" });
     if (!solves.length) box.appendChild(el("div", { class: "empty", text: xi.timeout ? "The run timed out before it recorded any step (runs before 4 Dec 2026 also kept no steps of a finished repetition)." : "No steps recorded." }));
   }
 
@@ -1958,7 +2199,7 @@
     m.appendChild(H("Inputs"));
     m.appendChild(ul([
       "PreservedForms: the standard generators of each group, conjugated by a random invertible matrix and stored as compressed matrices (ImmutableMatrix). The same matrices go to both versions.",
-      ["MatrixIntertwiners: As and Bs as described on the Interesting cases tab. The MeatAxe side is timed as one call of ", code("MTX.BasisModuleHomomorphisms(GModuleByMats(As, F), GModuleByMats(Bs, F))"), " on fresh modules, which includes its irreducibility tests."],
+      ["MatrixIntertwiners: As and Bs as described on the Cases tab. The MeatAxe side is timed as one call of ", code("MTX.BasisModuleHomomorphisms(GModuleByMats(As, F), GModuleByMats(Bs, F))"), " on fresh modules, which includes its irreducibility tests."],
     ]));
     m.appendChild(H("Phases"));
     m.appendChild(P("The package code is not changed. benchmarking/gap/common.g replaces some global functions with wrappers that time the original and record what it did. Package functions call each other through global variables, so the wrappers are used by the unchanged code. Phase times are self times: time spent in a nested wrapped call counts only for the inner phase, so the phases of one run add up to its total. The wrappers add a little overhead to every wrapped call."));
@@ -2006,7 +2247,7 @@
       if (w.role === "master" || w.run !== v.run) continue;
       for (const r of w.results) {
         if (!r.k.startsWith("i|")) continue;
-        if (r.m && !r.mf) v.results.push({ k: r.k, n: r.n, q: r.q, t: r.m, f: r.bad ? null : r.f, run: v.run, mtx: 1 });
+        if (r.m && !r.mf) v.results.push({ k: r.k, n: r.n, q: r.q, t: r.m, f: r.bad ? null : r.f, run: v.run, mtx: 1, ph: r.mph, rt: r.mrt });
         else if (r.mto) v.results.push({ k: r.k, n: r.n, q: r.q, to: 1, tin: "MeatAxe", run: v.run, mtx: 1 });
       }
     }
@@ -2080,6 +2321,8 @@
       return { v, g: !mtx && i === bi ? 1 : geomean(ratios), ratios, nTimed: timed.length, reused,
         mfFrom: mtx ? uniq(cases.map((c) => c.recs[i].mf).filter(Boolean)) : [],
         to: recs.filter((r) => r.to).length, bad: recs.filter((r) => r.bad).length,
+        // all timeouts of this version in the suite, also on inputs another ticked version did not measure
+        toAll: [...resMap(v)].filter(([k, r]) => k.startsWith(pre + "|") && r.to).length,
         fewer: cases.filter((c) => !c.recs[i].to && c.maxF != null && c.recs[i].f != null && c.recs[i].f < c.maxF).length,
         measured: [...resMap(v).keys()].filter((k) => k.startsWith(pre + "|")).length, refG, refN };
     });
@@ -2247,10 +2490,10 @@
       el("tr", {}, [["show", "Include this version in the ranking and the charts."], ["#", "Rank by the selected suite."], ["", "Name, commit, commit message. +dirty: uncommitted lib/ changes."],
         ["vs baseline", "Baseline time / version time, geometric mean over the common cases."],
         ["vs master, own run", "Against master timed in the same benchmark run as this version, on the cases where master returns the same forms. Not affected by the machine being faster or slower on another day. Empty for runs made with --versions branch (no master in them)."],
-        ["timeouts", "Timeouts or errors among the common cases."], ["fewer", "Common cases where this version returns fewer forms than another ticked version. Master returns nothing for reducible groups."], ["wrong", "Failed correctness checks among the common cases."],
+        ["timeouts", "Timeouts or errors among the common cases; in brackets, if different, among all cases of this run."], ["fewer", "Common cases where this version returns fewer forms than another ticked version. Master returns nothing for reducible groups."], ["wrong", "Failed correctness checks among the common cases."],
         ["vs baseline", "Baseline time / version time over the common cases. With master as baseline this is the MeatAxe time of master's run / MatrixIntertwiners time."],
         ["vs MeatAxe, own run", "Against the MeatAxe timed in the same benchmark run as this version, on the same inputs (as on the overview). Not affected by the machine being faster or slower on another day. Empty for runs made with --versions branch, which reuse older MeatAxe times."],
-        ["timeouts", "Timeouts or errors among the common cases."], ["wrong", "Results that differ from the MeatAxe, among the common cases. (The intertwiner space is unique, so any difference between versions is an error and shows up here.)"],
+        ["timeouts", "Timeouts or errors among the common cases; in brackets, if different, among all cases of this run."], ["wrong", "Results that differ from the MeatAxe, among the common cases. (The intertwiner space is unique, so any difference between versions is an error and shows up here.)"],
         ["", "Benchmark run of this version."]].map(([h, txt], i) => help(el("th", { class: i >= 3 && i <= 11 ? "num" : "", text: h }), h, txt))),
     ]));
     const tb = el("tbody");
@@ -2270,7 +2513,8 @@
         ];
         return [
           ...first,
-          el("td", { class: "num" }, [s.to ? statusBadge("warn", String(s.to)) : "0"]),
+          el("td", { class: "num", title: s.toAll !== s.to ? `${s.to} among the common cases, ${s.toAll} among all ${s.measured} cases this run measured (the others are inputs that not every ticked version has, e.g. ones the MeatAxe never reached; inputs not run because a smaller n already timed out count as timeouts)` : "" },
+            [s.to ? statusBadge("warn", String(s.to)) : "0", s.toAll !== s.to ? el("span", { class: "meta", text: ` (${s.toAll} in all)` }) : ""]),
           pre2 === "p" ? el("td", { class: "num", text: String(s.fewer) }) : null,
           el("td", { class: "num" }, [s.bad ? statusBadge("bad", String(s.bad)) : "0"]),
         ];
@@ -2335,28 +2579,38 @@
 
     // ---- where the time goes, per version (absolute, so a shrinking step shows)
     box.appendChild(el("h2", { text: "Where the time goes" }));
-    const keys = pres ? uniq([...BRANCH_PH, ...MASTER_PH]) : INT_PH;
+    const keys = pres ? uniq([...BRANCH_PH, ...MASTER_PH]) : uniq([...INT_PH, "m_irr", "m_hom", "mtx_total"]);
     const tg = el("div", { class: "grid cols-2" });
     box.appendChild(tg);
-    const phCats = R.vs.map((v, i) => {
-      const o = {}; let all = 0;
+    // per case: the time of each step (ms); the totals chart sums them, the share chart averages the
+    // per-case shares (each case counts once, like the speed-ups)
+    const casePh = (r) => {
+      const o = {};
       for (const k of keys) o[k] = 0;
-      for (const c of R.cases) {
-        const r = c.recs[i];
-        if (!c.timed || !r.ph) continue;
-        const ph = phUs(r.ph);
-        for (const k of keys) if (k !== "other") o[k] += PH[k].f(ph) / 1e6;
-        all += r.rt / 1e3;
+      if (r.mtx && !r.ph) { o.mtx_total = r.t; return o; }   // runs before the MeatAxe steps were kept
+      const ph = phUs(r.ph), all = r.rt / 1e3;
+      if (r.mtx) {   // master's MatrixIntertwiners side is the MeatAxe: irreducibility tests and the rest (as in mtxPhaseMs)
+        o.m_irr = PH.m_irr.f(ph) / 1e6; o.m_hom = Math.max(0, all - o.m_irr);
+      } else {
+        for (const k of keys) if (k !== "other") o[k] = PH[k].f(ph) / 1e6;
+        o.other = Math.max(0, all - sum(keys.filter((k) => k !== "other").map((k) => o[k])));
       }
-      o.other = Math.max(0, all - sum(keys.filter((k) => k !== "other").map((k) => o[k])));
-      return { key: v.id, label: vShort(v), ph: o, all };
+      return o;
+    };
+    const phCats = R.vs.map((v, i) => {
+      const phs = R.cases.filter((c) => c.timed && (c.recs[i].ph || c.recs[i].mtx)).map((c) => casePh(c.recs[i]));
+      const o = {};
+      for (const k of keys) o[k] = sum(phs.map((ph) => ph[k]));
+      const sh = shareStats(phs, keys);
+      return { key: v.id, label: vShort(v), ph: o, all: sum(keys.map((k) => o[k])), sh, note: () => (sh ? sumNote(visStats(sh)) : "") };
     });
-    const totBox = card("Total time per step", `Summed over the ${R.timed} common cases, in the order of the runs. Hover a bar for the numbers.`, tg);
-    const shareBox = card("Share per step", "The same, as shares of each version's total.", tg);
+    const totBox = card("Total time per step", `Summed over the ${R.timed} common cases, in the order of the runs, so the largest cases dominate. Hover a bar for the numbers.`, tg);
+    const shareBox = card("Share per step", "Mean of the per-case shares (each case counts once, like the speed-ups); after the bar: the median case's time.", tg);
     Charts.stack(totBox, {
-      categories: phCats, segments: segs(keys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 215 });
+      categories: phCats, segments: segs(keys), value: (c, s) => c.ph[s.key] || 0, timeLabel: "summed time", format: fmtMs, left: 215 });
     Charts.stack(shareBox, {
-      categories: phCats, segments: segs(keys), value: (c, s) => (c.all ? (c.ph[s.key] || 0) / c.all : 0), percent: true, timeOf: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 215 });
+      categories: phCats.filter((c) => c.sh), segments: segs(keys), value: (c, s) => (Charts.isHidden(s.key) ? c.sh[s.key] || 0 : visStats(c.sh)[s.key] || 0), percent: true, hideValue: true, shareLabel: "mean share", left: 215,
+      rowNote: (c) => `median ${fmtMs(visStats(c.sh)._med)}`, rowNoteW: 110 });
 
     // ---- timeouts: counted for the code that ran out of time
     const fb = el("div", { class: "grid cols-2", style: "margin-top:14px" });

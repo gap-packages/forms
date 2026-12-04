@@ -183,10 +183,42 @@ heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntO
     FindCyclicElement wrapper) into `g_sizes` / `h_sizes` with `best_g_blocks` / `best_h_blocks`;
     `g_blocks` exists only once FORMS_BuildCentRecord returned. Site helpers: `sizesText`,
     `blocksOf`, `elementText`, `candText`, `finishText`, `runBars`, `stepsOf`.
-* Phase shares (`meanShares`, `mtxShares`, the Compare tab) are shares of the summed time of the
-  runs, not means of per-run shares (that let 10 ms runs outweigh minutes-long ones, so the bars
-  did not match the tables' times). `_ms` / `_n` on the result: summed time and number of runs;
-  percent stack charts take `timeOf` (or `valueLabel` for counts) for their tooltips.
+* Phase shares of a group of cases (`shareStats`, used by `meanShares`, `mtxShares` and the Compare
+  tab's share chart) are the MEAN of the per-case shares: every case counts once, like the
+  geometric-mean speed-ups and the median times of the tables (decided 4 Dec 2026). Shares of the
+  summed time were tried and rejected: a few huge cases (master's MeatAxe takes minutes at n = 256,
+  q ≥ 625) dominated them, so they contradicted the speed-ups. Extras on the result (non-enumerable):
+  `_n`, `_ms` (sum), `_max`, `_med`, `_sum[k]`. Bars print the median case's time (`rowNote`); the
+  tooltip (`sumNote`) gives count, median, longest and the sum. Totals belong to single cases (the
+  explorer) and to the Compare tab's explicit "Total time per step" chart. The overview's new/old
+  phase charts and the expanded rows' compare card use the SAME cases on both sides (`presBoth`:
+  comparable and both finished; `intBoth`: both sides finished).
+* Case descriptions (`INT_INFO`, `PRES_INFO`, `NAMED_INFO`) say only how an input is constructed
+  (gap/common.g, tst/interesting_groups.g), no claims about its structure (user's wish). What the
+  algorithm met is shown in the explorer: `blockCharts` draws two percent charts, g (element for the
+  As / of the group) and h (for the Bs / dual side). Bars: the selected run, then each n over all q.
+  Segments: share of the computations by number of Frobenius blocks (`BLOCK_BUCKETS`: 1 = cyclic, 2,
+  3–4, 5–8, 9–16, more; plus gcd exits and timed-out cases); the tooltip lists the exact shapes
+  (`shapeText` from `blockList`: exact sizes from `g_sizes` / `h_sizes` in runs from 4 Dec 2026 on;
+  before only the count and, for g, the largest block = `g_mindeg`). `segNote` in charts.js adds a
+  per-segment tooltip line.
+* "GAP code for this case" (`gapCode`, `GAP_FAMILY`, `GAP_INPUT`) writes the construction out in
+  plain GAP, no benchmark helpers. It must make the random calls in the same order as
+  BenchPreservedCase / BenchIntertwinerInput: checked in GAP for all 24 cases (snippet = benchmark
+  input). If a case generator in gap/common.g changes, change its snippet too. (Variable names: E is
+  read-only in GAP.)
+* Stacked bar legends: click (or Enter) hides a series in ALL stacked charts (`HIDDEN`, `LIVE` in
+  charts.js, `Charts.isHidden`). App side: `visStats(sh)` recomputes the statistics from the per-case
+  step times kept on the result (`_cases`, `_keys`) over the visible steps only: the mean shares
+  among the visible steps, and the median / longest / summed time printed next to the bars and in
+  the tooltips. Totals of non-percent stacks (explorer, Compare totals) are summed over the visible
+  segments in charts.js.
+* history.js: MatrixIntertwiners records of a run that timed the MeatAxe carry `mph` / `mrt`
+  (the MeatAxe's phases / total, µs), so master's bar in the Compare tab's "Where the time goes"
+  shows the MeatAxe (it was empty). Older runs: the whole MeatAxe time as `mtx_total`.
+* The Compare table's timeouts count only common cases; "(N in all)" adds the run's other
+  timeouts (e.g. inputs where MatrixIntertwiners ran out of time before the MeatAxe ran: in the
+  loop of gap/main.g MatrixIntertwiners runs first, so master has no record there).
 * MeatAxe reuse: with `--versions branch` (or `--mtx reuse`) the intertwiner suite runs without
   the MeatAxe (`BENCH_SKIP_MTX`), checks the result itself (intertwines + independent) and copies
   the MeatAxe side from the newest earlier run on the same inputs (`mtx_from`, dimension check).

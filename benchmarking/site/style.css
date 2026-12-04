@@ -228,7 +228,7 @@ td.expand-cell { white-space: normal; background: var(--surface-2); padding: 12p
 .expand-panel .grid { gap: 12px; }
 .expand-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 10px; }
 .expand-head .note { margin: 0; max-width: 900px; }
-.cmp-row { display: grid; grid-template-columns: 150px auto; gap: 4px 12px; align-items: center; margin: 8px 0 12px; }
+.cmp-row { display: grid; grid-template-columns: 190px auto; gap: 4px 12px; align-items: center; margin: 8px 0 12px; }
 .cmp-row .meta { grid-column: 2; color: var(--text-secondary); font-size: 12px; }
 .cmp-label .meta { color: var(--text-secondary); font-size: 12px; }
 .gap-card { margin: 0 0 14px; }
@@ -262,3 +262,9 @@ html, body, main { overflow-anchor: none; }
 button.badge-link { cursor: pointer; border: 1px solid var(--border); font: inherit; font-size: 11px; }
 button.badge-link:hover { border-color: var(--text-secondary); }
 h3.section-sub { font-size: 16px; margin: 22px 0 6px; }
+
+/* stacked bar legends: click to hide a step */
+.legend span.key.toggle { cursor: pointer; user-select: none; }
+.legend span.key.toggle:hover { color: var(--text-primary); }
+.legend span.key.off { opacity: 0.45; text-decoration: line-through; }
+.hidden-note { font-size: 12px; margin: -4px 0 6px; }

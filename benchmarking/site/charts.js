@@ -113,10 +113,34 @@ const Charts = (() => {
         s.setAttribute("aria-description", it.help);
         attachTooltip(s, () => ({ title: it.label, note: [it.help] }));
       }
+      if (it.onToggle) {
+        // click (or Enter) hides / shows this series
+        s.classList.add("toggle");
+        if (it.off) s.classList.add("off");
+        s.setAttribute("role", "button");
+        s.setAttribute("tabindex", "0");
+        s.setAttribute("aria-pressed", it.off ? "false" : "true");
+        s.addEventListener("click", it.onToggle);
+        s.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); it.onToggle(); } });
+      }
       lg.appendChild(s);
     }
     el.appendChild(lg);
     return lg;
+  }
+
+  // Steps hidden by clicking the legend of a stacked bar chart. Shared by all stacked bar charts (hiding
+  // "scalars" hides it in every chart, so two charts stay comparable); percent bars are then the shares
+  // among the steps still shown.
+  const HIDDEN = new Set();
+  const LIVE = new Map();   // chart element -> its spec, to redraw after a toggle
+  function toggleHidden(key) {
+    if (HIDDEN.has(key)) HIDDEN.delete(key); else HIDDEN.add(key);
+    tooltip.hide();
+    for (const [node, spec] of [...LIVE]) {
+      if (!node.isConnected) { LIVE.delete(node); continue; }
+      stack(node, spec);
+    }
   }
 
   // ---------------------------------------------------------------- scales
@@ -353,13 +377,23 @@ const Charts = (() => {
       el.appendChild(d);
       return;
     }
-    const used = spec.segments.filter((s) => spec.categories.some((c) => (spec.value(c, s) || 0) > 0));
-    legend(el, used.map((s) => ({ label: s.label, color: s.color, help: s.help })));
+    LIVE.set(el, spec);
+    const present = spec.segments.filter((s) => spec.categories.some((c) => (spec.value(c, s) || 0) > 0));
+    legend(el, present.map((s) => ({ label: s.label, color: s.color, help: s.help ? s.help + " Click to hide or show it." : "Click to hide or show it.",
+      off: HIDDEN.has(s.key), onToggle: () => toggleHidden(s.key) })));
+    const used = present.filter((s) => !HIDDEN.has(s.key));
+    if (used.length < present.length) {
+      const d = document.createElement("div");
+      d.className = "note hidden-note";
+      d.textContent = `Hidden: ${present.filter((s) => HIDDEN.has(s.key)).map((s) => s.label).join(", ")}${spec.percent ? " (the shares are among those shown)" : ""}; the times count only what is shown. Click the legend to show again.`;
+      el.appendChild(d);
+    }
     const holder = document.createElement("div");
     el.appendChild(holder);
     const W = Math.max(320, el.clientWidth || 600);
     const barH = Math.min(24, spec.barH || 20), gap = 10;
-    const left = spec.left || 110, right = spec.percent ? 16 : 78, top = 4;
+    // percent charts may put a short text after each bar (spec.rowNote(cat), e.g. the time behind 100%)
+    const left = spec.left || 110, right = spec.percent ? (spec.rowNote ? (spec.rowNoteW || 96) : 16) : 78, top = 4;
     const H = top + spec.categories.length * (barH + gap) + 26;
     const svg = svgEl("svg", { width: W, height: H, role: "img", "aria-label": spec.ariaLabel || "stacked bars" }, holder);
     const totals = spec.categories.map((c) => used.reduce((a, s) => a + (spec.value(c, s) || 0), 0));
@@ -396,16 +430,17 @@ const Charts = (() => {
           title: c.label + " · " + o.s.label,
           // percent charts: the value is a share; spec.timeOf gives the time behind it (if known)
           rows: [
-            spec.percent ? (spec.timeOf ? (isFinite(spec.timeOf(c, o.s)) ? { label: "time", value: (spec.format || fmtNum)(spec.timeOf(c, o.s)), color: o.s.color } : null)
+            spec.percent && spec.hideValue ? null : spec.percent ? (spec.timeOf ? (isFinite(spec.timeOf(c, o.s)) ? { label: spec.timeLabel || "time", value: (spec.format || fmtNum)(spec.timeOf(c, o.s)), color: o.s.color } : null)
               : { label: spec.valueLabel || "value", value: (spec.format || fmtNum)(o.v), color: o.s.color })
-              : { label: "time", value: (spec.format || fmtNum)(o.v), color: o.s.color },
-            { label: "share", value: (100 * o.v / (tot || 1)).toFixed(1) + "%", color: spec.percent ? o.s.color : undefined },
+              : { label: spec.timeLabel || "time", value: (spec.format || fmtNum)(o.v), color: o.s.color },
+            { label: spec.shareLabel || "share", value: (100 * o.v / (tot || 1)).toFixed(1) + "%", color: spec.percent ? o.s.color : undefined },
           ].filter(Boolean),
-          note: [].concat(c.note || [], o.s.help ? [o.s.help] : []),
+          note: [].concat(spec.segNote ? spec.segNote(c, o.s) || [] : [], (typeof c.note === "function" ? c.note() : c.note) || [], o.s.help ? [o.s.help] : []),
         }));
         if (c.onClick) g.addEventListener("click", c.onClick);
       });
       if (!spec.percent) text(svg, sx(tot) + 6, y + barH / 2 + 4, (spec.format || fmtNum)(tot), { class: "title-ink" });
+      else if (spec.rowNote) text(svg, sx(1) + 6, y + barH / 2 + 4, spec.rowNote(c) || "", { class: "title-ink" });
     });
     void surface;
   }
@@ -473,5 +508,5 @@ const Charts = (() => {
     return svg;
   }
 
-  return { heatmap, lines, stack, ratioBars, spark, legend, tooltip, attachTooltip, cssVar, fmtNum, clear };
+  return { isHidden: (k) => HIDDEN.has(k), heatmap, lines, stack, ratioBars, spark, legend, tooltip, attachTooltip, cssVar, fmtNum, clear };
 })();

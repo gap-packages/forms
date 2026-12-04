@@ -480,6 +480,9 @@ def compact_result(r):
             c["m"] = round(sorted(mt)[len(mt) // 2] / 1e6, 3)
             if r.get("mtx_from"):   # copied from an earlier run on the same input: not measured in this run
                 c["mf"] = r["mtx_from"]
+            elif r.get("mtx_run"):  # the MeatAxe's steps (master's side in the "Compare versions" tab)
+                c["mph"] = {k: round(v / 1e3) for k, v in (r["mtx_run"].get("phases") or {}).items()}  # microseconds
+                c["mrt"] = round(r["mtx_run"]["total_ns"] / 1e3)
         if r.get("check") is False:
             c["bad"] = 1
     return c
