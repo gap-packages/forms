@@ -445,33 +445,21 @@ FORMS_MinimalPolynomial := function(A)
     return [[MinimalPolynomial(A)]];
 end;
 
-# This function tries to find matrices A in <As>, B in <Bs> such that both are ideally cyclic or have very few blocks in ther frobenius normal form.
+# This function tries to find matrices A in <As>, B in <Bs> such that both are ideally cyclic or have very few blocks in ther frobenius normal form. Returns true if a cyclic or close to cyclic element was found. Otherwise returns false. Then a special thing needs to happen.
 ## TODO: maybe add extra function if for the As, Bs one being cyclic is equivalent to the other being cyclic/if their block lengths are the same. However i am not sure this will actually make the funciton meaningfully faster...
 # This function can also determine that it is imposible to find intertwiners. Namely if g and h are two elements that correspond to each other, iff gcd(g, h) = 1, then no intertwiner can exist. This was pointed out to me by Claude AI but seems to be a known result. The meataxe also seems to do something similar to this
 # Here is a sketch proof for one direction. Assume gcd(g, h) = 1 and there is a C such that gC = Ch. Because of gcd = 1, bezout gives a, b such that the minimal polynomials of g, h named f_g, f_h satisfy f_ga + f_hb = 1. Now, we have 0 = f_g(g)C = Cf_h(g) = C(f_g(g)a(g) - 1) = -C 
 # The other dirction of this also seems to be true. i.e. there is not intertwiner implies gcd = 1...
 # This result might also be usefull when trying to compute all scalars of forms (including degenerate forms). Another result in that direction is that for a cyclic matrix g the matrix intertwiners are polynomials in g. This is proven in "Cyclic Matrices Over Finite Fields" by Peter Neumann and Cheryl Praeger
 FORMS_FindCyclicElement := function(cent_rec)
-    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip, pool_max, store, runs_hard_max, bad_blocks;
+    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip;
 
     if cent_rec.d = 1 then
         ## should never happen, always run special case made for cyclic case.
         Error("this should not have happend. Please report what caused this bug on the github");
     fi;
 
-    # Pool of candidate elements: the generators stay in slots 1..d for the whole search, so a bad
-    # element (e.g. a singular sum: rank(XY) <= min(rank X, rank Y), so everything built from it
-    # stays singular) can only ever occupy the extra slots d+1..pool_max.
-    pool_max := 2 * cent_rec.d;
-    # the first pool_max - d tries only fill the pool, so they do not count against the old budget
-    runs_max := 3*cent_rec.d + 6 + (pool_max - cent_rec.d);
-    # If the best element found within runs_max tries is still bad, keep searching up to
-    # runs_hard_max tries: an element with many Frobenius blocks makes the later linear systems
-    # about (number of blocks) * n wide (e.g. Sp+Sp n = 128: 62 blocks each instead of 1, ~10 min).
-    # "Bad" is judged by best_length, i.e. only by computed Frobenius normal forms. bad_blocks is the
-    # bound for g and h together: Log2Int(n), half the expected number of blocks of the two.
-    runs_hard_max := 4 * runs_max;
-    bad_blocks := Log2Int(cent_rec.n);
+    runs_max := 3*cent_rec.d + 10;
     add := function(a, b)
         return a + b;
     end;
@@ -482,43 +470,25 @@ FORMS_FindCyclicElement := function(cent_rec)
     best_length := infinity; ## start at "infinity"
 
     # do copy and not override knows As/Bs. 
+    # TODO. for now the known lists are always the length of the number of given generators. It might also be good to in the beginning add a few extra to the list...?
     known_As := ShallowCopy(cent_rec.As);
     known_Bs := ShallowCopy(cent_rec.Bs);
-
-    # put a new pair into the pool: append while it is not full, afterwards replace a random
-    # non-generator slot (never one of the generators in 1..d)
-    store := function(g, h)
-        local k;
-        if Length(known_As) < pool_max then
-            Add(known_As, g);
-            Add(known_Bs, h);
-        else
-            k := PseudoRandom([cent_rec.d + 1 .. pool_max]);
-            known_As[k] := g;
-            known_Bs[k] := h;
-        fi;
-    end;
     
-    r := 0;
-    while r < runs_hard_max do
-        r := r + 1;
-        # normal budget used up and the best element is good enough: stop as before
-        if r > runs_max and best_length <= bad_blocks then
-            break;
-        fi;
+    for r in [1..runs_max] do
         do_not_use := false;
-        # pick two different elements of the whole pool, not only of the generators
-        i := PseudoRandom([1..Length(known_As)]);
-        interval := [1..Length(known_As)];
+        i := PseudoRandom([1..cent_rec.d]);
+        interval := [1..cent_rec.d];
         Remove(interval, i);
         j := PseudoRandom(interval);
-        op_code := PseudoRandom([1..10]);
+        # op_code := PseudoRandom([1..10]);
         # TODO: maybe add inverse, minus?, random scaling with root of unity? allowing addition seems to not be very helpfull in finding cyclic elements..
-        if op_code <= 9 then
-            op := mult;
-        else
-            op := add;
-        fi;
+        # if op_code in [1..9] then
+        #     op := mult;
+        # fi;
+        # if op_code = 10 then
+        #     op := add;
+        # fi;
+        op := mult;
 
         # this function returns true if the g or h should be skipped based on a heuristic that tries to find cyclic elements. Namely if the minimal polynomial of the matrix only spins up a pretty small space or if the degree of the minimal polynomial has not decreased. This seems to be a good heuristic for quickly finding cyclic elements. 
         do_skip := function(deg, check_g)
@@ -546,6 +516,7 @@ FORMS_FindCyclicElement := function(cent_rec)
             fh := FORMS_MinimalPolynomial(h);
             # gcd = 1
             if Degree(Gcd(fg[1][1], fh[1][1])) = 0 then
+                cent_rec.exit_early := true;
                 return false;
             fi;
             do_not_use := do_not_use or do_skip(Degree(fg[1][1]), true) or do_skip(Degree(fh[1][1]), false);
@@ -559,13 +530,15 @@ FORMS_FindCyclicElement := function(cent_rec)
                 do_not_use := do_not_use or do_skip(Degree(fh[1][1]), false);
                 # gcd = 1
                 if Degree(Gcd(fg[1][1], fh[1][1])) = 0 then
+                    cent_rec.exit_early := true;
                     return false;
                 fi;
             fi;
         fi;
         
         if do_not_use then
-            store(g, h);
+            known_As[i] := g;
+            known_Bs[i] := h;
             continue;
         fi;
 
@@ -576,7 +549,8 @@ FORMS_FindCyclicElement := function(cent_rec)
         fi;
         s_g := Size(frob_g[3]);
         if s_g >= best_length + 1 then
-            store(g, h);
+            known_As[i] := g;
+            known_Bs[i] := h;
             continue;
         fi;
         if Size(fh) = 3 then
@@ -594,20 +568,25 @@ FORMS_FindCyclicElement := function(cent_rec)
             best_length := s;
         fi;
         # TODO: maybe make this exit a bit more forgiving, dont just exit early on two cyclic matrices but rather two matrices with very few blocks. This should probably be an equation in n and r?
-        if s <= Maximum(2, Int(Float(Log2Int(cent_rec.n))/2)) then
+        if s = 2 then
             return true;
         fi;
-        store(g, h);
+        known_As[i] := g;
+        known_Bs[i] := h;
     od;
 
-    # Here we have gotten unlucky and our heurstics have rejected all the elements we tested. I expect this to pretty much never happen.. Maybe something special should happen in this case like calling the MeatAxe function MTX.BasisModuleHomomorphisms as it is not so reliant on finding a good element. Maybe this is a TODO? Anyways, for now just take the last elements. 
-    if not IsBound(cent_rec.frob_g) then
-        cent_rec.g := g;
-        cent_rec.h := h;
-        cent_rec.frob_g := FrobeniusNormalForm(g);
-        cent_rec.frob_h := FrobeniusNormalForm(h);
-    fi;
-    return true;
+
+    # We got unlucky and did not find a good element. Fall back to the Meataxe.
+    cent_rec.use_meataxe := true;
+    return false;
+    # # Here we have gotten unlucky and our heurstics have rejected all the elements we tested. I expect this to pretty much never happen.. Maybe something special should happen in this case like calling the MeatAxe function MTX.BasisModuleHomomorphisms as it is not so reliant on finding a good element. Maybe this is a TODO? Anyways, for now just take the last elements. 
+    # if not IsBound(cent_rec.frob_g) then
+    #     cent_rec.g := g;
+    #     cent_rec.h := h;
+    #     cent_rec.frob_g := FrobeniusNormalForm(g);
+    #     cent_rec.frob_h := FrobeniusNormalForm(h);
+    # fi;
+    # return true;
 end;
 
 # Computes the part of the condition matrix that only depends on vec and not on the generator specific generator. Needed by FORMS_ComputeConditionMatrixForCent
@@ -867,8 +846,8 @@ FORMS_BuildCentRecord := function(As, Bs, F)
     fi;
     # TODO: check if fields line up?
 
-    # If exit_early is true, the function will return an empty space.
-    cent_rec := rec(As := As, Bs := Bs, F := F, n := NrRows(As[1]), d := d, exit_early := false);
+    # If exit_early is true, the function will return an empty space, if use_meataxe is true, the meataxe will be used for the computations instead of the current code.
+    cent_rec := rec(As := As, Bs := Bs, F := F, n := NrRows(As[1]), d := d, exit_early := false, use_meataxe := false);
     if d = 1 then   
         cent_rec.g := cent_rec.As[1];
         cent_rec.h := cent_rec.Bs[1];
@@ -879,10 +858,9 @@ FORMS_BuildCentRecord := function(As, Bs, F)
             cent_rec.exit_early := true;
         fi;
     else
-        #exit early on GCD condition.
+        #exit early on GCD condition or use meataxe is true, hence we do not have to compute the frobenius base inverses and stuff as we do other stuff
         if not FORMS_FindCyclicElement(cent_rec) then
-            cent_rec.exit_early := true;
-            return cent_rec; # we do not have to compute the frobenius base inverses and stuff as we exit early.
+            return cent_rec; 
         fi;
     fi;
     cent_rec.frob_g_inverse_base := Inverse(cent_rec.frob_g[2]);
@@ -894,6 +872,9 @@ end;
 FORMS_ComputeCentralizingSpaceOp := function(cent_rec)
     if IsBound(cent_rec.exit_early) and cent_rec.exit_early then
         return [];
+    fi;
+    if IsBound(cent_rec.use_meataxe) and cent_rec.use_meataxe then
+        return MTX.BasisModuleHomomorphisms(GModuleByMats(cent_rec.As, cent_rec.F), GModuleByMats(cent_rec.Bs, cent_rec.F));
     fi;
     if cent_rec.d = 1 then   
         return FORMS_CentralizerCyclicCase(cent_rec);
@@ -1000,12 +981,12 @@ InstallMethod(PreservedFormspace,
             
         if p_exponent mod 2 = 0 then
             hom := FrobeniusAutomorphism(F)^(p_exponent/2);
-            if cent_rec.exit_early then
-                # we exited early and have not computed everything yet, so we have to build a new record instead of patching the old one
+            if cent_rec.exit_early or cent_rec.use_meataxe then
+                # we exited early or used the meataxe and have not computed everything yet, so we have to build a new record instead of patching the old one
                 Gens2 := List(Gens2, x -> x^hom);
                 cent_rec := FORMS_BuildCentRecord(Gens1, Gens2, F);
                 Add(Out, FORMS_ComputeCentralizingSpaceOp(cent_rec));
-            else 
+            else
                 # is ^hom actually cheaper than computing the frobenius normal form?? investigate! certainly makes the code ugly... oh well
                 cent_rec.h := cent_rec.h^hom;
                 # This line makes it such that cent_rec.frob_h <> FrobeniusNormalForm(cent_rec.h). This is fine during all the computations where cent_rec is used however if someone has trouble this might be the case why. To fix this one would also need to apply the homomorphism to the factors of the minimal polynomial which are stored in cent_rec.frob_h[1], however they are never used in the computation so i decided against it.
