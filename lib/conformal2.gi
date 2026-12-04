@@ -105,10 +105,9 @@ InstallMethod( ConformalOrthogonalGroupCons,
   "matrix group for form",
   [ "IsMatrixGroup and IsFinite", "IsQuadraticForm" ],
   function( filt, form )
-  local d, q, e;
+  local d, e;
 
   d:= NumberRows( form!.matrix );
-  q:= Size( form!.basefield );
   if IsOddInt( d ) then
     e:= 0;
   elif IsEllipticForm( form ) then
@@ -116,7 +115,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
   else
     e:= 1;
   fi;
-  return ConformalOrthogonalGroupCons( filt, e, d, q, form );
+  return ConformalOrthogonalGroupCons( filt, e, d, form!.basefield, form );
 end );
 
 
@@ -131,7 +130,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsPosInt",
     "IsMatrixOrMatrixObj" ],
-  { filt, e, d, q, mat } -> ConformalOrthogonalGroupCons( filt, e, d, q,
+  { filt, e, d, q, mat } -> ConformalOrthogonalGroupCons( filt, e, d, GF(q),
                               QuadraticFormByMatrix( mat, GF(q) ) ) );
 
 InstallMethod( ConformalOrthogonalGroupCons,
@@ -141,7 +140,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsPosInt",
     "IsGroup and HasInvariantQuadraticForm" ],
-  { filt, e, d, q, G } -> ConformalOrthogonalGroupCons( filt, e, d, q,
+  { filt, e, d, q, G } -> ConformalOrthogonalGroupCons( filt, e, d, GF(q),
                             QuadraticFormByMatrix(
                               InvariantQuadraticForm( G ).matrix, GF(q) ) ) );
 
@@ -152,7 +151,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsPosInt",
     "IsGroup and HasInvariantQuadraticFormUpToScalars" ],
-  { filt, e, d, q, G } -> ConformalOrthogonalGroupCons( filt, e, d, q,
+  { filt, e, d, q, G } -> ConformalOrthogonalGroupCons( filt, e, d, GF(q),
                             QuadraticFormByMatrix(
                               InvariantQuadraticFormUpToScalars( G ).matrix,
                               GF(q) ) ) );
@@ -164,8 +163,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsPosInt",
     "IsQuadraticForm" ],
-  { filt, e, d, q, form } -> Forms_ConformalOrthogonalGroup(
-                               ConformalOrthogonalGroupCons( filt, e, d, q ),
+  { filt, e, d, q, form } -> ConformalOrthogonalGroupCons( filt, e, d, GF(q),
                                form ) );
 
 
@@ -180,8 +178,8 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsField and IsFinite",
     "IsMatrixOrMatrixObj" ],
-  { filt, e, d, F, mat } -> ConformalOrthogonalGroupCons( filt, e, d,
-                              Size( F ), QuadraticFormByMatrix( mat, F ) ) );
+  { filt, e, d, F, mat } -> ConformalOrthogonalGroupCons( filt, e, d, F,
+                              QuadraticFormByMatrix( mat, F ) ) );
 
 InstallMethod( ConformalOrthogonalGroupCons,
   "matrix group for <e>, dimension, finite field, group with form",
@@ -190,8 +188,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsField and IsFinite",
     "IsGroup and HasInvariantQuadraticForm" ],
-  { filt, e, d, F, G } -> ConformalOrthogonalGroupCons( filt, e, d,
-                            Size( F ),
+  { filt, e, d, F, G } -> ConformalOrthogonalGroupCons( filt, e, d, F,
                             QuadraticFormByMatrix(
                               InvariantQuadraticForm( G ).matrix, F ) ) );
 
@@ -202,8 +199,7 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsField and IsFinite",
     "IsGroup and HasInvariantQuadraticFormUpToScalars" ],
-  { filt, e, d, F, G } -> ConformalOrthogonalGroupCons( filt, e, d,
-                            Size( F ),
+  { filt, e, d, F, G } -> ConformalOrthogonalGroupCons( filt, e, d, F,
                             QuadraticFormByMatrix(
                               InvariantQuadraticFormUpToScalars( G ).matrix,
                               F ) ) );
@@ -215,8 +211,9 @@ InstallMethod( ConformalOrthogonalGroupCons,
     "IsPosInt",
     "IsField and IsFinite",
     "IsQuadraticForm" ],
-  { filt, e, d, F, form } -> ConformalOrthogonalGroupCons( filt, e, d,
-                               Size( F ), form ) );
+  { filt, e, d, F, form } -> Forms_ConformalOrthogonalGroup(
+                               ConformalOrthogonalGroupCons( filt, e, d, F ),
+                               form ) );
 
 
 #############################################################################
