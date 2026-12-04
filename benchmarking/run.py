@@ -234,6 +234,26 @@ def apply_mtx_reference(results, stamp, ref):
     return filled, missing
 
 
+def partial_fields(partial, partial_t, reps, now):
+    """What a case that was killed (timeout) or crashed leaves behind: the finished repetitions
+    ("@@REP" lines) and the last snapshot of the repetition that was running ("@@PARTIAL", phases
+    up to then). The time since that snapshot is booked to the phase that was running then."""
+    out = {}
+    if reps:
+        out["reps_done"] = reps
+    if partial and not any(r.get("rep") == partial.get("rep") and r.get("what") == partial.get("what") for r in reps):
+        run = {k: partial.get(k) for k in ("phases", "counts", "solves", "scalars", "rep", "what", "running")}
+        run["phases"] = dict(run.get("phases") or {})
+        extra = int((now - partial_t) * 1e9) if partial_t else 0
+        running = partial.get("running") or []
+        if running and extra > 0:
+            run["phases"][running[-1]] = run["phases"].get(running[-1], 0) + extra
+        run["total_ns"] = (partial.get("elapsed_ns") or 0) + extra
+        run["snapshot_age_s"] = round(extra / 1e9, 1)
+        out["partial_run"] = run
+    return out
+
+
 class Runner:
     def __init__(self, gap, reps, timeout, log, pkgdirs=None, skip_mtx=False):
         self.skip_mtx = skip_mtx
@@ -286,6 +306,7 @@ class Runner:
                              daemon=True).start()
             current = None
             started = time.time()
+            partial, partial_t, reps = None, None, []   # what the running case reported so far
             tail = []
             finished = False
             killed = False
@@ -299,6 +320,17 @@ class Runner:
                 if line.startswith("@@START "):
                     current = json.loads(line[8:])
                     started = time.time()
+                    partial, partial_t, reps = None, None, []
+                elif line.startswith("@@PARTIAL "):
+                    try:
+                        partial, partial_t = json.loads(line[10:]), time.time()
+                    except ValueError:
+                        pass
+                elif line.startswith("@@REP "):
+                    try:
+                        reps.append(json.loads(line[6:]))
+                    except ValueError:
+                        pass
                 elif line.startswith("@@RESULT "):
                     r = json.loads(line[9:])
                     r["mode"] = mode
@@ -323,7 +355,8 @@ class Runner:
                                     "seed": current["seed"], "timeout": True,
                                     "timeout_s": timeout,
                                     "timeout_in": read_progress(mode, version, current["family"],
-                                                                current["n"], current["q"])})
+                                                                current["n"], current["q"]),
+                                    **partial_fields(partial, partial_t, reps, time.time())})
                     timed_out.add((current["family"], current["q"]))
                     todo = todo[1:]
                     break
@@ -336,7 +369,8 @@ class Runner:
                     "\n    ".join(tail[-8:])))
                 results.append({"mode": mode, "version": version, "family": current["family"],
                                 "param_n": current["n"], "param_q": current["q"],
-                                "seed": current["seed"], "error": "\n".join(tail[-12:])})
+                                "seed": current["seed"], "error": "\n".join(tail[-12:]),
+                                **partial_fields(partial, partial_t, reps, time.time())})
                 todo = todo[1:]
             elif not finished and current is None and todo and not killed:
                 self.say("  GAP stopped unexpectedly:\n    " + "\n    ".join(tail[-12:]))
@@ -437,8 +471,10 @@ def compact_result(r):
     else:
         c["f"] = r.get("dim")
         mt = r.get("mtx_ns") or []
-        if mt and not r.get("mtx_from"):   # copied MeatAxe times are no same-run noise reference
+        if mt:
             c["m"] = round(sorted(mt)[len(mt) // 2] / 1e6, 3)
+            if r.get("mtx_from"):   # copied from an earlier run on the same input: not measured in this run
+                c["mf"] = r["mtx_from"]
         if r.get("check") is False:
             c["bad"] = 1
     return c

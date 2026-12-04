@@ -41,7 +41,7 @@
 
     <h2>Where is <span class="v-new">the new code</span> fast, and where is it slow?</h2>
     <p class="lead">Speed-up factors, as geometric means over all cases with that value. Bars to the right mean the new version is faster.
-      <b>PreservedForms</b>: <span class="v-old">old</span> time / <span class="v-new">new</span> time. <b>MatrixIntertwiners</b> (of <span class="v-new">new</span>): MeatAxe time / MatrixIntertwiners time.</p>
+      <b>PreservedForms</b>: <span class="v-old">old</span> time / <span class="v-new">new</span> time. <b>MatrixIntertwiners</b> (of <span class="v-new">new</span>): <span class="int-ref">MeatAxe</span> time / <span class="int-new">MatrixIntertwiners</span> time.</p>
     <div class="grid cols-2">
       <div class="card"><h3>PreservedForms: speed-up by field size q</h3><div class="chart" id="ov-p-q"></div></div>
       <div class="card"><h3>PreservedForms: speed-up by dimension n</h3><div class="chart" id="ov-p-n"></div></div>
@@ -58,8 +58,8 @@
     <div class="grid cols-2">
       <div class="card"><h3>PreservedForms, <span class="v-new">new</span></h3><div class="chart" id="ov-phase-branch"></div></div>
       <div class="card"><h3>PreservedForms, <span class="v-old">old</span></h3><p class="note">Without the groups where it returns fewer forms<span class="if-old-master"> (reducible groups: master stops after the irreducibility test)</span>.</p><div class="chart" id="ov-phase-master"></div></div>
-      <div class="card"><h3>MatrixIntertwiners</h3><div class="chart" id="ov-phase-int"></div></div>
-      <div class="card"><h3>MeatAxe (MTX.BasisModuleHomomorphisms)</h3><p class="note">"Homomorphisms" is everything except the irreducibility tests.</p><div class="chart" id="ov-phase-mtx"></div></div>
+      <div class="card"><h3>MatrixIntertwiners, <span class="v-new">new</span></h3><div class="chart" id="ov-phase-int"></div></div>
+      <div class="card"><h3 class="if-int-mtx">MeatAxe (MTX.BasisModuleHomomorphisms)</h3><h3 class="if-int-old">MatrixIntertwiners, <span class="v-old">old</span></h3><p class="note if-int-mtx">"Homomorphisms" is everything except the irreducibility tests.</p><div class="chart" id="ov-phase-mtx"></div></div>
       <div class="card"><h3>How the intertwiner solver finished</h3><p class="note">Every intertwiner computation (also the ones inside PreservedForms), by the way it ended.</p><div class="chart" id="ov-exit"></div></div>
     </div>
 
@@ -69,7 +69,7 @@
   <section class="tab" id="tab-pres">
     <h2>PreservedForms: <span class="v-new">new</span> against <span class="v-old">old</span>, all group families</h2>
     <p class="lead">Speed-up = <span class="v-old">old</span> time / <span class="v-new">new</span> time. Averages only use cases where both versions return the same forms.
-      Click a table row to expand it; click any listed run to open it in the case explorer.</p>
+      Click a table row to expand it; click any listed run, or a heatmap cell (its slowest case), to open it in the case explorer.</p>
     <div class="table-wrap" id="sum-pres"></div>
     <div class="grid cols-2" style="margin-top:14px">
       <div class="card"><h3>Family × n</h3><p class="note">Speed-up, geometric mean over all q.</p><div class="chart" id="sum-pres-n"></div></div>
@@ -77,15 +77,12 @@
     </div>
     <div id="pres-legend" style="margin-top:8px"></div>
 
-    <h2>How the running time grows with n</h2>
-    <p class="lead">Fitted exponent k in time ≈ c·n<sup>k</sup>: least squares on log time against log n over the three largest n of each field size, then the median over field sizes
-      (at small n fixed costs dominate, so the fit uses the top of the range). The phase columns show which step grows fastest; a step that grows faster than the total will take over for larger n.
-      Exponents below about 2 mean that n is still too small for the asymptotic cost to show.</p>
-    <h3><span class="v-new">New version</span></h3>
-    <div class="table-wrap" id="pres-scaling"></div>
-    <h3 style="margin-top:14px"><span class="v-old">Old version</span>, per phase</h3>
-    <p class="note">Groups where it returns fewer forms are left out<span class="if-old-master"> (master returns nothing for reducible groups, because it stops after the irreducibility test)</span>.</p>
-    <div class="table-wrap" id="pres-scaling-master"></div>
+    <h2>Growth with n</h2>
+    <div class="card" id="pres-growth"></div>
+    <details class="fold"><summary>Show the exponent per family</summary>
+      <p class="note">Fitted exponent k in time ≈ c·n<sup>k</sup> over the three largest n of each field size, median over field sizes. Hover a number for the details.</p>
+      <div class="table-wrap" id="pres-scaling"></div>
+    </details>
 
     <h2>Worth a look</h2>
     <p class="lead">Runs picked out automatically because they are extreme in some way. Useful starting points for debugging and for deciding what to optimise next.</p>
@@ -94,9 +91,9 @@
 
   <!-- ============================================================ MATRIXINTERTWINERS OVERVIEW -->
   <section class="tab" id="tab-int">
-    <h2>MatrixIntertwiners against the MeatAxe, all input cases</h2>
-    <p class="lead">Speed-up = MeatAxe time (MTX.BasisModuleHomomorphisms) / MatrixIntertwiners time.
-      Click a table row to expand it; click any listed run to open it in the case explorer.</p>
+    <h2><span class="int-new">MatrixIntertwiners</span> against <span class="int-ref">the MeatAxe</span>, all input cases</h2>
+    <p class="lead">Speed-up = <span class="int-ref">MeatAxe</span> time<span class="if-int-mtx"> (MTX.BasisModuleHomomorphisms)</span> / <span class="int-new">MatrixIntertwiners</span> time.
+      Click a table row to expand it; click any listed run, or a heatmap cell (its slowest case), to open it in the case explorer.</p>
     <div class="table-wrap" id="sum-int"></div>
     <div class="grid cols-2" style="margin-top:14px">
       <div class="card"><h3>Case × n</h3><p class="note">Speed-up, geometric mean over all q.</p><div class="chart" id="sum-int-n"></div></div>
@@ -104,9 +101,12 @@
     </div>
     <div id="int-legend" style="margin-top:8px"></div>
 
-    <h2>How the running time grows with n</h2>
-    <p class="lead">Fitted exponent k in time ≈ c·n<sup>k</sup> over the three largest n of each field size, as on the PreservedForms tab. A case where MatrixIntertwiners has a larger exponent than the MeatAxe will lose for large n, even if it wins now.</p>
-    <div class="table-wrap" id="int-scaling"></div>
+    <h2>Growth with n</h2>
+    <div class="card" id="int-growth"></div>
+    <details class="fold"><summary>Show the exponent per case</summary>
+      <p class="note">Fitted exponent k in time ≈ c·n<sup>k</sup> over the three largest n of each field size, median over field sizes. Hover a number for the details.</p>
+      <div class="table-wrap" id="int-scaling"></div>
+    </details>
 
     <h2>Worth a look</h2>
     <p class="lead">Runs picked out automatically because they are extreme in some way.</p>
@@ -183,17 +183,16 @@
   <!-- ============================================================ COMPARE VERSIONS -->
   <section class="tab" id="tab-compare">
     <div class="filters">
-      <label>Baseline <select id="cmp-base"></select></label>
-      <label>Details for <select id="cmp-detail"></select></label>
-      <label>Suite
+      <label title="Speed-ups are taken against this version; for master the MatrixIntertwiners times are its MeatAxe times">Baseline <select id="cmp-base"></select></label>
+      <label>Rank by
         <span class="seg" id="cmp-suite">
           <button data-v="preserved" class="active">PreservedForms</button>
           <button data-v="intertwiners">MatrixIntertwiners</button>
         </span>
       </label>
     </div>
-    <p class="lead">Compares versions of the code: every commit that was benchmarked (and every run of a working tree with uncommitted lib/ changes).
-      Change = baseline time / version time, so above 1× the version is faster. Only cases measured for both versions are compared.
+    <p class="lead">Ranks every ticked version of the code (each benchmarked commit, each run of a working tree with uncommitted lib/ changes) on the same inputs:
+      only cases that all ticked versions measured are used. Speed-up = baseline time / version time, so above 1× a version is faster than the baseline (by default the first ticked run of master; for MatrixIntertwiners that means the MeatAxe timed in master's run).
       Add a version with <code>./run.py --versions branch --label NAME</code> after committing, or an older commit with <code>./run.py --ref COMMIT</code>.</p>
     <div id="cmp-body"></div>
   </section>

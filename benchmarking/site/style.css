@@ -108,8 +108,8 @@ p.lead { color: var(--text-secondary); margin: 0 0 14px; max-width: 980px; }
 }
 .card .note { color: var(--text-secondary); font-size: 12.5px; margin: 0 0 10px; }
 .grid { display: grid; gap: 14px; }
-.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
-.grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+.grid.cols-2 { grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); }   /* auto-fill: a lone card keeps its column width, so charts drawn into it are measured right */
+.grid.cols-3 { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
 .grid.kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 
 .kpi .label { color: var(--text-secondary); font-size: 12.5px; }
@@ -239,3 +239,26 @@ td.expand-cell { white-space: normal; background: var(--surface-2); padding: 12p
 .vpick select { max-width: 260px; }
 .kpi.clickable { cursor: pointer; }
 .kpi.clickable:hover, .kpi.clickable:focus { outline: 2px solid var(--axis); }
+
+/* growth summary: clickable chips, and the folded-away exponent table */
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font: inherit; font-size: 12.5px; padding: 1px 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+}
+.chip:hover, .chip:focus-visible { border-color: var(--text-secondary); }
+details.fold { margin-top: 10px; }
+details.fold > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 4px 0; }
+
+/* compare versions: ranking table */
+th.group { text-align: center; border-bottom: 1px solid var(--border, #ccc); }
+td .meta { color: var(--text-secondary); font-size: 12px; font-weight: normal; }
+
+/* the tabs rebuild their content on every click; the browser's scroll anchoring would then shift the
+   page by the height of what was added (e.g. an expanded table row), so it is switched off */
+html, body, main { overflow-anchor: none; }
+
+/* "has timeouts →" on the progression charts: a badge that links to the timeout list */
+button.badge-link { cursor: pointer; border: 1px solid var(--border); font: inherit; font-size: 11px; }
+button.badge-link:hover { border-color: var(--text-secondary); }
+h3.section-sub { font-size: 16px; margin: 22px 0 6px; }

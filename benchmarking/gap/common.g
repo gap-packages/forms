@@ -63,6 +63,7 @@ BENCH := rec();
 BENCH_CHILD := [];
 BenchResetRun := function()
   BENCH_CHILD := [];
+  BENCH_STACK := [];
   BENCH := rec(
     t := rec(),        # accumulated nanoseconds per phase key
     c := rec(),        # counters
@@ -96,8 +97,32 @@ end;
 # another wrapped function, the inner time is booked to the inner phase only,
 # so the phases of one run add up to (at most) its total time.
 # BENCH_CHILD is a stack with, for every active wrapped call, the time spent
-# in wrapped calls below it.
+# in wrapped calls below it; BENCH_STACK holds the phase key and start time of
+# the same calls (for snapshots of a run that is still going).
 BENCH_CHILD := [];
+BENCH_STACK := [];
+
+# Snapshots ("@@PARTIAL" lines): while a timed run is going, the phases so far
+# (including the self time of the calls still running), counters and solves
+# are printed every BENCH_SNAP.every ns, so a run that is killed at the
+# timeout still leaves its data behind. run.py keeps the last one.
+BENCH_SNAP := rec(on := false, last := 0, start := 0, rep := 0, what := "", every := 2 * 10^9);
+BenchSnapshot := function(force)
+  local now, ph, i, f, k, running;
+  if not BENCH_SNAP.on then return; fi;
+  now := BenchNow();
+  if not force and now - BENCH_SNAP.last < BENCH_SNAP.every then return; fi;
+  BENCH_SNAP.last := now;
+  ph := ShallowCopy(BENCH.t);
+  for i in [1..Length(BENCH_STACK)] do
+    f := BENCH_STACK[i];
+    k := now - f.start - BENCH_CHILD[i];
+    if IsBound(ph.(f.key)) then ph.(f.key) := ph.(f.key) + k; else ph.(f.key) := k; fi;
+  od;
+  running := List(BENCH_STACK, f -> f.key);
+  BenchEmit("PARTIAL", rec(rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, elapsed_ns := now - BENCH_SNAP.start,
+    phases := ph, counts := BENCH.c, solves := BENCH.solves, scalars := BENCH.scalars, running := running));
+end;
 
 # Run orig(args) with self-time accounting. key is a phase name, a function
 # args -> phase name, or fail (then the call is transparent and books nothing).
@@ -108,16 +133,20 @@ BenchTimedCall := function(orig, args, key)
     r := CallFuncListWrap(orig, args);
     return [r, BenchNow() - t];
   fi;
+  if IsFunction(key) then k := key(args); else k := key; fi;
   Add(BENCH_CHILD, 0);
   t := BenchNow();
+  Add(BENCH_STACK, rec(key := k, start := t));
+  BenchSnapshot(false);   # also on entry: a run stuck in one long call still says which phase it is in
   r := CallFuncListWrap(orig, args);
   ns := BenchNow() - t;
+  Remove(BENCH_STACK);
   child := Remove(BENCH_CHILD);
   if Length(BENCH_CHILD) > 0 then
     BENCH_CHILD[Length(BENCH_CHILD)] := BENCH_CHILD[Length(BENCH_CHILD)] + ns;
   fi;
-  if IsFunction(key) then k := key(args); else k := key; fi;
   BenchAddT(k, ns - child);
+  BenchSnapshot(false);
   return [r, ns];
 end;
 
@@ -221,6 +250,7 @@ BenchInstrumentBranch := function()
       if cr.d = 1 then
         s.path := "single generator";
       fi;
+      BenchSnapshot(true);   # the chosen element (blocks) is known now: worth keeping at once
     end);
 
   BenchWrapGlobal("FORMS_FindCyclicElement", "find_cyclic",

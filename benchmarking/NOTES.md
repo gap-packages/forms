@@ -57,7 +57,7 @@ or merge with an existing phase.
 functions with timing wrappers (`BenchWrapGlobal`, MTX record components via
 `BenchWrapComponent`); self time is kept with the `BENCH_CHILD` stack, so phases add up.
 **If a FORMS_* function is renamed or inlined, its phase silently becomes "other".**
-After changing lib/, check that "other" did not jump (Compare versions → Per phase table),
+After changing lib/, check that "other" did not jump (Compare versions → Where the time goes),
 and grep `BenchInstrumentBranch` for the old names. On master, reading common.g prints
 "unbound global" warnings for the branch-only functions; that is expected.
 
@@ -65,9 +65,37 @@ and grep `BenchInstrumentBranch` for the old names. On master, reading common.g 
 
 1. Commit, then `./run.py -j 2 --versions branch` (master is reused, so only the new code runs).
    Keep `-j` and the preset the same between versions. Older commits: `--ref <commit>`.
-2. "Compare versions" tab: baseline (default master) against all versions; heatmaps
-   version × family / n / q and version × phase; "Details for" one version.
-   Only cases measured for both versions count, so different grids compare on the overlap.
+2. "Compare versions" tab ranks all ticked versions (`rankModel` in app.js): everything is
+   computed on the cases that *every* ticked version measured (common cases); timing averages
+   only use common cases all finished with the same result and ≥ `MIN_MS`. Baseline default:
+   the oldest ticked version having the suite. Ranking table (both suites: speed-up vs
+   baseline, "same run" = vs master / MeatAxe measured in the version's own run, timeouts,
+   fewer forms, wrong), ratio bars, an over-time line chart (versions in run order), heatmap
+   version × family / n / q, "Progression per …" small multiples (one line chart per
+   family / case / n / q, versions in run order, shared log2 y range; solid = vs baseline on
+   the common cases, dashed = `sameRun` vs master / MeatAxe; master points hollow),
+   absolute and relative time per step per version, differing
+   timeouts (counted for the code that ran out of time: a case stopped inside the MeatAxe is
+   master's timeout, the branch record gets `mto` instead of `to`), and at the bottom, folded,
+   results that differ between versions. The tab tracks progress over many versions; the
+   pairwise details / regression lists were removed (the PreservedForms tab covers two versions).
+   A version with a small grid shrinks the common set for everyone: untick it.
+   Default PreservedForms baseline: the first ticked master run ("baseline (MeatAxe code)");
+   Master has no MatrixIntertwiners: at load, app.js gives every master version intertwiner records
+   built from the MeatAxe times (`r.m`, not reused: no `r.mf`) of the branch records of the same
+   run (marked `mtx: 1`), so master is the baseline of both suites ("baseline (MeatAxe)").
+   "Own run" columns: vs master / vs MeatAxe timed in the version's own run (`sameRun`).
+   Progression (`progressionSection`, both suites): "Charts by" family / n / q right above the
+   charts (`cv.dims`, one or two: chart per value of the first, line per value of the second, n/q
+   lines in the sequential --seq ramp). "has timeouts →" on a chart filters the Timeouts card to
+   that group (`cv.toFilter`), switches "Rank by" to the suite and scrolls there.
+   Re-renders keep the scroll position (`keepScroll`; `overflow-anchor: none` in style.css).
+   Only comparable cases are drawn: heatmap columns and progression charts without one are
+   left out and named in a note; on the PreservedForms tab, median times, the family
+   compare card and the old version's phase charts use comparable cases only, and the
+   explorer's time-vs-n/q charts drop the old version where it finds fewer forms.
+   Same code in two runs is not 1×: master 3 Dec 19:29 vs 22:21 differs by ~1.4×, so
+   prefer the "same run" columns when versions come from different runs.
 3. Read in this order:
    * **Different results** card / KPI: forms count or intertwiner dimension changed, or a
      check failed. This is the correctness signal; anything here matters more than timing.
@@ -111,14 +139,37 @@ heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntO
   `app.js` picks NEW and OLD (header selectors, saved in localStorage; default: the most
   recently benchmarked new-code version against the most recent master) and maps them to the
   roles `branch` / `master` in `buildModel()`, so the rest of the code still says branch/master.
-  Visible names come from `NEWN` / `OLDN`; master-specific explanations are guarded by
+  Visible names come from `NEWN` / `OLDN` (`shortName`: short commit, "master " prefix for the
+  MeatAxe based code, plus "(new)"/"(old)" by run stamp when the two runs differ; the full
+  `vLabel` is only in the header and picker); master-specific explanations are guarded by
   `OLD_IS_MASTER`; the old version's phase set is `OLD_PH`. HTML placeholders: `.v-new`,
-  `.v-old`, `.if-old-master`. MatrixIntertwiners always shows NEW against the MeatAxe.
+  `.v-old`, `.if-old-master`.
+* MatrixIntertwiners: when OLD is new code with intertwiner records (`INT_VS_OLD`), NEW's
+  MatrixIntertwiners is compared with OLD's (inputs both measured; `x.ref` = old record,
+  `x.mtx` = its median, `x.reftimeout`), otherwise with the MeatAxe of NEW's record. Names:
+  `INTN` / `REFN`, phases `REF_PH`, shares `refShares`; HTML: `.int-new`, `.int-ref`,
+  `.if-int-mtx`, `.if-int-old`. Correctness is always checked against the MeatAxe, plus the
+  dimension against OLD when `INT_VS_OLD`.
 * Timeouts: `gap/main.g` writes `results/progress/<case>.txt` ("MeatAxe 2") before every timed
   call; on a timeout `run.py` stores it as `timeout_in` = {code, rep}. Larger n skipped after a
   timeout are recorded with `not_run`. The overview's timeout card opens the table filtered to
   timeouts, with a "timed out" column. `annotate_timeouts(run file)` adds `timeout_in` to a run
   made before this existed (only right after that run).
+* What a killed case leaves behind (since 4 Dec 2026): while a timed run is going, `common.g`
+  prints `@@PARTIAL` snapshots (every 2 s, on call entry and exit, once at once, and right after
+  the cyclic element is chosen) with the phases so far, including the self time of the calls
+  still running (`BENCH_STACK`), the counters and solves (block counts, kernel sizes). `main.g`
+  prints `@@REP` after each finished repetition. On a timeout or error `run.py` stores
+  `reps_done` and `partial_run` (last snapshot; the time since it is booked to the innermost
+  running phase, `snapshot_age_s`). `partial_run` is deliberately not `run`: the overview
+  statistics only use finished runs; the case explorer shows it, marked "until stopped".
+* MeatAxe reuse: with `--versions branch` (or `--mtx reuse`) the intertwiner suite runs without
+  the MeatAxe (`BENCH_SKIP_MTX`), checks the result itself (intertwines + independent) and copies
+  the MeatAxe side from the newest earlier run on the same inputs (`mtx_from`, dimension check).
+* Heatmap cells on the two suite tabs open the slowest case of the cell in the explorer.
+* Growth with n: the n^k fits are shown as a short summary (`growthSummary`: typical exponents,
+  rows where the new code grows faster, most common bottleneck step); the per-row table
+  (`scalingTable`) is folded away below it. The old code's per-phase table was dropped.
 
 ## Small conveniences
 

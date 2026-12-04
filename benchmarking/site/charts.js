@@ -234,7 +234,7 @@ const Charts = (() => {
       el.appendChild(d);
       return;
     }
-    if (series.length > 1 || spec.forceLegend) {
+    if ((series.length > 1 || spec.forceLegend) && !spec.noLegend) {
       legend(el, series.map((s) => ({ label: s.name, color: s.color, shape: s.dash ? "dash" : "line" })));
     }
     const holder = document.createElement("div");
@@ -255,12 +255,13 @@ const Charts = (() => {
     if (spec.ylog) { y0 = Math.max(y0, 1e-3); y0 = Math.pow(10, Math.floor(Math.log10(y0) * 2) / 2); y1 = Math.pow(10, Math.ceil(Math.log10(y1) * 2) / 2); }
     else { y0 = Math.min(0, y0); y1 = y1 * 1.08 || 1; }
     if (spec.yMin != null) y0 = spec.yMin;
+    if (spec.yMax != null) y1 = spec.yMax;   // e.g. a shared range for small multiples
     if (x0 === x1) { x0 = spec.xlog ? x0 / 2 : x0 - 1; x1 = spec.xlog ? x1 * 2 : x1 + 1; }
     const sx = (spec.xlog ? logScale : linScale)(x0, x1, m.l, W - m.r);
     const sy = (spec.ylog ? logScale : linScale)(y0, y1, H - m.b, m.t);
     const svg = svgEl("svg", { width: W, height: H, role: "img", "aria-label": spec.ariaLabel || "line chart" }, holder);
 
-    const yt = spec.ylog ? logTicks(y0, y1) : niceLinTicks(y0, y1, 5);
+    const yt = spec.yTicks ? spec.yTicks.filter((v) => v >= y0 * 0.999 && v <= y1 * 1.001) : spec.ylog ? logTicks(y0, y1) : niceLinTicks(y0, y1, 5);
     const yf = spec.yFormat || fmtNum;
     for (const v of yt) {
       svgEl("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v) }, svg);
@@ -327,7 +328,7 @@ const Charts = (() => {
         rows.push({ label: s.name, value: p.timeout ? "timeout" : (spec.tipFormat || yf)(p.y), color: s.color });
         if (p.note) notes.push(p.note);
       }
-      tooltip.show(e, { title: (spec.xTitle ? spec.xTitle + " = " : "") + xf(best), rows, note: notes });
+      tooltip.show(e, { title: spec.tipTitle ? spec.tipTitle(best) : (spec.xTitle ? spec.xTitle + " = " : "") + xf(best), rows, note: notes });
     });
     hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tooltip.hide(); });
     hit.addEventListener("click", (e) => {

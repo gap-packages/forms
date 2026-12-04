@@ -199,7 +199,19 @@
     const t = r.timeout_in;
     if (!t) return "timeout" + lim;
     const what = t.code === "PreservedForms" ? "" : ` in ${t.code}`;
-    return `timeout${what}, repetition ${t.rep}${lim}`;
+    let out = `timeout${what}, repetition ${t.rep}${lim}`;
+    // what a killed case left behind (runs from 4 Dec 2026 on): finished repetitions, phases until the kill
+    const done = (r.reps_done || []).filter((x) => x.what !== "MeatAxe");
+    if (done.length) out += ` · finished repetition${done.length > 1 ? "s" : ""}: ${done.map((x) => fmtMs(x.total_ns / 1e6)).join(", ")}`;
+    const pr = r.partial_run;
+    if (pr && pr.running && pr.running.length) out += ` · was in ${phaseName(pr.running[pr.running.length - 1])} when stopped`;
+    return out;
+  }
+  // a run's record, or for a case that was stopped the phases recorded until then
+  const runOrPartial = (r) => (r ? r.run || r.partial_run || null : null);
+  function phaseName(key) {
+    for (const k of [...BRANCH_PH, ...MASTER_PH]) if (k !== "other" && PH[k].f({ [key]: 1 }) > 0) return PH[k].label;
+    return key.replace(/_/g, " ");
   }
 
   // ------------------------------------------------------------------ versions
@@ -209,6 +221,7 @@
   const VERSIONS = DATA.versions || null;
   let OLDV = null, NEWV = null;
   let NEWN = "new code", OLDN = "master", OLD_IS_MASTER = true;
+  let INT_VS_OLD = false, INTN = "MatrixIntertwiners", REFN = "MeatAxe", REF_PH = MTX_PH;
   // every benchmark run is its own entry (runs are never merged); a run can be marked deprecated
   // (./run.py --deprecate): it stays selectable but is never picked by default
   const runOf = (v) => v.run || v.runs[v.runs.length - 1] || "";
@@ -231,24 +244,41 @@
     NEWV = byId(saved.n) || newest("branch", live) || newest("branch", VERSIONS) || VERSIONS[VERSIONS.length - 1];
     OLDV = byId(saved.o) || live.find((v) => v.role === "master" && runOf(v) === runOf(NEWV))
       || newest("master", live) || newest("master", VERSIONS) || VERSIONS.find((v) => v !== NEWV) || null;
-    if (OLDV === NEWV) OLDV = VERSIONS.find((v) => v !== NEWV) || null;
+    if (OLDV === NEWV && !(saved.o && saved.o === saved.n)) OLDV = VERSIONS.find((v) => v !== NEWV) || null;
     setNames();
   }
+  // short names for charts, columns and texts: the commit, "master" for the MeatAxe based code, and
+  // (old)/(new) by the time of the run when the two runs differ; the full label stays in the header
+  const shortName = (v) => (v ? (v.role === "master" ? "master " : "") + v.commit.slice(0, 7) + (v.dirty ? "+" : "") : "–");
   function setNames() {
     if (!NEWV) return;
-    const same = OLDV && OLDV.name === NEWV.name;
-    NEWN = same ? vLabel(NEWV) : NEWV.name;
-    OLDN = OLDV ? (same ? vLabel(OLDV) : OLDV.name) : "–";
+    NEWN = shortName(NEWV);
+    OLDN = shortName(OLDV);
+    if (OLDV === NEWV) OLDN += " (same run)";
+    else if (OLDV) {
+      // newer/older: by the time of the run, within one run by the commit date (master is the older code)
+      const age = (v) => runOf(v) + "|" + (v.commit_date || "");
+      const newer = age(NEWV) >= age(OLDV);
+      NEWN += newer ? " (newer)" : " (older)";
+      OLDN += newer ? " (older)" : " (newer)";
+    }
     OLD_IS_MASTER = !OLDV || OLDV.role === "master";
     OLD_PH = OLD_IS_MASTER ? MASTER_PH : BRANCH_PH;
+    // MatrixIntertwiners: against the old version's MatrixIntertwiners when that is new code with intertwiner
+    // results, else against the MeatAxe (measured in the same run as NEW)
+    INT_VS_OLD = !!(OLDV && !OLD_IS_MASTER && (DATA.results || []).some((r) => r.vid === OLDV.id && r.mode === "intertwiners"));
+    INTN = INT_VS_OLD ? NEWN : "MatrixIntertwiners";
+    REFN = INT_VS_OLD ? OLDN : "MeatAxe";
+    REF_PH = INT_VS_OLD ? INT_PH : MTX_PH;
   }
   function recordsOfSelection() {
     const all = DATA.results || [];
     if (!VERSIONS) return all;
     const out = [];
     for (const r of all) {
+      // both sides may be the same run (a sanity check: every ratio is 1)
       if (NEWV && r.vid === NEWV.id) out.push(Object.assign({}, r, { version: "branch" }));
-      else if (OLDV && r.vid === OLDV.id && r.mode === "preserved") out.push(Object.assign({}, r, { version: "master" }));
+      if (OLDV && r.vid === OLDV.id && (r.mode === "preserved" || INT_VS_OLD)) out.push(Object.assign({}, r, { version: "master" }));
     }
     return out;
   }
@@ -289,13 +319,25 @@
     NAMED = PAIRS.filter((p) => p.fam === "named");
     GRID = PAIRS.filter((p) => p.fam !== "named");
 
-    INTS = intRaw.map((r) => {
+    // x.mtx / x.reftimeout: time of the reference (the MeatAxe, or OLD's MatrixIntertwiners when INT_VS_OLD)
+    const ikey = (r) => r.family + "|" + r.param_n + "|" + r.param_q;
+    const oldInt = {};
+    for (const r of intRaw) if (r.version === "master") oldInt[ikey(r)] = r;
+    INTS = intRaw.filter((r) => r.version !== "master" && (!INT_VS_OLD || oldInt[ikey(r)])).map((r) => {
       const x = { r, case: r.family, pn: r.param_n, pq: r.param_q, n: r.n || r.param_n, q: r.q || r.param_q };
       x.timeout = !!(r.timeout || r.error);
       x.mine = msOf(r);
-      x.mtx = r.mtx_ns ? median(r.mtx_ns) / 1e6 : null;
+      if (INT_VS_OLD) {
+        const o = x.ref = oldInt[ikey(r)];
+        x.mtx = msOf(o);
+        x.reftimeout = !!(o.timeout || o.error);
+      } else {
+        x.mtx = r.mtx_ns ? median(r.mtx_ns) / 1e6 : null;
+        x.reftimeout = toCode(r) === "MeatAxe";
+      }
       x.speedup = x.mine && x.mtx ? x.mtx / x.mine : null;
       x.ok = x.timeout || r.check == null ? null : (r.check && (r.mtx_dim == null || r.dim === r.mtx_dim));
+      if (INT_VS_OLD && x.ok !== false && !x.timeout && !x.reftimeout && x.ref.dim != null && r.dim != null && x.ref.dim !== r.dim) x.ok = false;
       x.solve = r.run && r.run.solves && r.run.solves[0];
       x.label = `${x.case}  n=${x.n} q=${x.q}`;
       return x;
@@ -313,13 +355,14 @@
   };
 
   // ------------------------------------------------------------------ header
+  const tagOf = (name) => { const m = / \((newer|older|same run)\)$/.exec(name); return m ? m[0] : ""; };
   function renderHeader() {
     const s = $("subtitle");
     Charts.clear(s);
     if (!RES.length) { s.textContent = "No data yet: run ./run.py first."; return; }
     const parts = [
-      NEWV ? el("span", {}, ["New: ", el("b", { text: vLabel(NEWV) }), NEWV.subject ? ` (${NEWV.subject.length > 60 ? NEWV.subject.slice(0, 59) + "…" : NEWV.subject})` : "",
-        " · old: ", el("b", { text: vLabel(OLDV) })])
+      NEWV ? el("span", {}, ["New: ", el("b", { text: vLabel(NEWV) + tagOf(NEWN) }), NEWV.subject ? ` (${NEWV.subject.length > 60 ? NEWV.subject.slice(0, 59) + "…" : NEWV.subject})` : "",
+        " · old: ", el("b", { text: vLabel(OLDV) + tagOf(OLDN) })])
       : el("span", {}, ["Branch ", el("b", { text: `${META.branch || "?"} @ ${(META.branch_commit || "").slice(0, 7)}` }),
         META.branch_dirty ? " (+ uncommitted lib/ changes)" : "",
         " against ", el("b", { text: `${META.master_ref || "master"} @ ${(META.master_commit || "").slice(0, 7)}` })]),
@@ -345,7 +388,12 @@
     for (const n of document.querySelectorAll(".v-new")) n.textContent = NEWN;
     for (const n of document.querySelectorAll(".v-old")) n.textContent = OLDN;
     for (const n of document.querySelectorAll(".if-old-master")) n.hidden = !OLD_IS_MASTER;
+    for (const n of document.querySelectorAll(".int-new")) n.textContent = INTN;
+    for (const n of document.querySelectorAll(".int-ref")) n.textContent = REFN;
+    for (const n of document.querySelectorAll(".if-int-mtx")) n.hidden = INT_VS_OLD;
+    for (const n of document.querySelectorAll(".if-int-old")) n.hidden = !INT_VS_OLD;
     for (const b of document.querySelectorAll('#tabs button[data-tab="pres"]')) b.textContent = `PreservedForms: ${NEWN} vs ${OLDN}`;
+    for (const b of document.querySelectorAll('#tabs button[data-tab="int"]')) b.textContent = INT_VS_OLD ? `MatrixIntertwiners: ${NEWN} vs ${OLDN}` : "MatrixIntertwiners vs MeatAxe";
     $("footer").textContent = `Generated by benchmarking/run.py (preset "${META.preset}", ${RES.length} results, ${Math.round((META.duration_s || 0) / 60)} min). ${META.machine ? META.machine.cpu + ", " + META.machine.cores + " cores" : ""}`;
   }
 
@@ -373,21 +421,26 @@
         const ok = ys.filter((x) => x.speedup && (x.ok === undefined ? x.comparable : x.ok));
         const g = geomean(ok.map((x) => x.speedup));
         const to = ys.filter((x) => x.timeout || x.status === "timeout").length;
+        // click: open the slowest case of the cell (a timeout counts as slowest) in the case explorer
+        const slow = (x) => (x.timeout || x.btimeout || x.status === "timeout" ? Infinity : x.bms != null ? x.bms : x.mine != null ? x.mine : 0);
+        const pick = ys.reduce((a, x) => (slow(x) > slow(a) ? x : a), ys[0]);
+        const open = () => (pick.case !== undefined ? exploreInt(pick) : explorePair(pick));
         const tip = { title: `${r.key}, ${colTitle} = ${c.key}`, rows: [
           { label: "speed-up (geo. mean)", value: fmtRatio(g) },
           { label: "range", value: ok.length ? `${fmtRatio(Math.min(...ok.map((x) => x.speedup)))} – ${fmtRatio(Math.max(...ok.map((x) => x.speedup)))}` : "–" },
-          { label: "cases", value: `${ok.length} of ${ys.length}` }], note: to ? [`${to} timeout(s)`] : [] };
+          { label: "cases", value: `${ok.length} of ${ys.length}` }],
+          note: (to ? [`${to} timeout(s)`] : []).concat([`Click: open the slowest case here (${pick.label.replace(/\s+/g, " ")}) in the case explorer.`]) };
         const more = ys.filter((x) => x.status === "more");
         if (g == null && !to && more.length) {
           // e.g. Sp+Sp: reducible, master returns no forms, so there is nothing to compare with
           tip.rows = [{ label: `${NEWN} time (median)`, value: fmtMs(median(more.map((x) => x.bms))) },
             { label: `${OLDN} time (median)`, value: fmtMs(median(more.map((x) => x.mms))) }];
           tip.note = [`Not comparable: ${OLDN} returns fewer forms here${OLD_IS_MASTER ? " (reducible group: master needs an irreducible one)" : ""}.`];
-          return { fill: css("--mid"), text: "n/c", textColor: css("--text-secondary"), tooltip: tip, onClick: () => onRow(r.key) };
+          return { fill: css("--mid"), text: "n/c", textColor: css("--text-secondary"), tooltip: tip, onClick: open };
         }
-        if (g == null) return { hatch: true, text: to ? "T/O" : "–", tooltip: tip, onClick: () => onRow(r.key) };
+        if (g == null) return { hatch: true, text: to ? "T/O" : "–", tooltip: tip, onClick: open };
         const fill = divColor(g);
-        return { fill, text: fmtRatio(g), textColor: inkOn(fill), tooltip: tip, onClick: () => onRow(r.key) };
+        return { fill, text: fmtRatio(g), textColor: inkOn(fill), tooltip: tip, onClick: open };
       },
     });
   }
@@ -454,6 +507,10 @@
     return n ? acc : null;
   }
 
+  // mean phase shares of the MatrixIntertwiners reference: OLD's MatrixIntertwiners, or the MeatAxe
+  function refShares(xs) {
+    return INT_VS_OLD ? meanShares(xs.map((x) => x.ref && runOrPartial(x.ref)).filter(Boolean), INT_PH) : mtxShares(xs);
+  }
   // mean shares of the MeatAxe steps over MatrixIntertwiners inputs
   function mtxShares(xs) {
     const acc = { m_irr: 0, m_hom: 0, mtx_total: 0 };
@@ -612,7 +669,8 @@
 
   function expandFamily(panel, r) {
     const f = r.key;
-    const ps = GRID.filter((p) => p.fam === f);
+    const all = GRID.filter((p) => p.fam === f);
+    const ps = all.filter((p) => p.comparable);   // charts comparing the two versions: comparable cases only
     const bRun = (p) => p.branch && p.branch.run, mRun = (p) => p.master && p.master.run;
     const info = PRES_INFO[f];
     panel.appendChild(el("div", { class: "expand-head" }, [
@@ -630,16 +688,20 @@
       return ch;
     };
     // branch vs master overall: one compact row per version, bars on a common time scale
-    if (r.more && !r.nok) panel.appendChild(el("p", { class: "note", text: `${OLDN} returns fewer forms for this family${OLD_IS_MASTER ? " (the groups are reducible, and master stops after the irreducibility test)" : ""}, so its times below are not comparable.` }));
-    g.appendChild(compareCard(`${NEWN} and ${OLDN} compared`, [
+    if (all.length > ps.length) panel.appendChild(el("p", { class: "note", text: ps.length
+      ? `${all.length - ps.length} of ${all.length} cases are left out of the comparison: different numbers of forms, timeouts or errors.`
+      : `No comparable case: ${OLDN} returns fewer forms for this family${OLD_IS_MASTER ? " (the groups are reducible, and master stops after the irreducibility test)" : ""}. Only ${NEWN} is shown.` }));
+    if (ps.length) g.appendChild(compareCard(`${NEWN} and ${OLDN} compared`, [
       [NEWN, meanShares(ps.map(bRun).filter(Boolean), BRANCH_PH), BRANCH_PH, r.t1],
       [OLDN, meanShares(ps.map(mRun).filter(Boolean), OLD_PH), OLD_PH, r.t2],
     ], g));
-    sharesBy(card(`${NEWN}: phases by n`, "Mean over all q."), ps, "pn", bRun, BRANCH_PH, "n");
-    sharesBy(card(`${NEWN}: phases by q`, "Mean over all n."), ps, "pq", bRun, BRANCH_PH, "q");
-    sharesBy(card(`${OLDN}: phases by n`, "Mean over all q."), ps, "pn", mRun, OLD_PH, "n");
+    const c1 = card(`${NEWN}: phases by n`, "Mean over all q."), c2 = card(`${NEWN}: phases by q`, "Mean over all n.");
+    const c3 = ps.length ? card(`${OLDN}: phases by n`, "Mean over all q, comparable cases only.") : null;
+    sharesBy(c1, all, "pn", bRun, BRANCH_PH, "n");
+    sharesBy(c2, all, "pq", bRun, BRANCH_PH, "q");
+    if (c3) sharesBy(c3, ps, "pn", mRun, OLD_PH, "n");
     // facts
-    const sc = ps.map(bRun).filter(Boolean).flatMap((run) => run.scalars);
+    const sc = all.map(bRun).filter(Boolean).flatMap((run) => run.scalars);
     const facts = el("div", { class: "card" }, [el("h3", { text: `Steps of ${NEWN}` })]);
     const scalarFacts = ["bilinear", "hermitian"].map((k) => {
       const e = sc.filter((x) => x.kind === k);
@@ -647,7 +709,7 @@
       const dist = countBy(e, (x) => (x.ok ? x.combos + (x.combos === 1 ? " combination" : " combinations") : "impossible")).map(([a, b]) => `${a}: ${b}`).join(" · ");
       return [`scalars (${k})`, dist];
     }).filter(Boolean);
-    facts.appendChild(kvList(scalarFacts.concat(solveFacts(ps.flatMap((p) => p.solves)))));
+    facts.appendChild(kvList(scalarFacts.concat(solveFacts(all.flatMap((p) => p.solves)))));
     g.appendChild(facts);
   }
 
@@ -688,9 +750,9 @@
       g.appendChild(cd);
       return ch;
     };
-    g.appendChild(compareCard("MatrixIntertwiners and the MeatAxe compared", [
-      ["MatrixIntertwiners", r.shares, INT_PH, r.t1],
-      ["MeatAxe", r.mtxShares, MTX_PH, r.t2],
+    g.appendChild(compareCard(`${INTN} and ${REFN} compared`, [
+      [INTN, r.shares, INT_PH, r.t1],
+      [REFN, r.mtxShares, REF_PH, r.t2],
     ], g));
     const runOf = (x) => x.r.run;
     sharesBy(card("Phases by n", "Mean share over all q."), xs, "pn", runOf, INT_PH, "n");
@@ -700,8 +762,8 @@
     Charts.lines(card("Median time against n", "Median over all q, log-log scale."), {
       xlog: true, ylog: true, xTitle: "n", yTitle: "time (ms)", tipFormat: fmtMs, endLabels: true,
       series: [
-        { name: "MatrixIntertwiners", color: css("--series-1"), points: ns.map((n) => ({ x: n, y: median(xs.filter((x) => x.pn === n && x.mine).map((x) => x.mine)) })).filter((p) => p.y) },
-        { name: "MeatAxe", color: css("--series-2"), points: ns.map((n) => ({ x: n, y: median(xs.filter((x) => x.pn === n && x.mtx).map((x) => x.mtx)) })).filter((p) => p.y) },
+        { name: INTN, color: css("--series-1"), points: ns.map((n) => ({ x: n, y: median(xs.filter((x) => x.pn === n && x.mine).map((x) => x.mine)) })).filter((p) => p.y) },
+        { name: REFN, color: css("--series-2"), points: ns.map((n) => ({ x: n, y: median(xs.filter((x) => x.pn === n && x.mtx).map((x) => x.mtx)) })).filter((p) => p.y) },
       ],
     });
     const facts = el("div", { class: "card" }, [el("h3", { text: "Steps of MatrixIntertwiners" })]);
@@ -727,7 +789,8 @@
       n: items.length, nok: ok.length, g: geomean(sp), med: sp.length ? median(sp) : null,
       wins: ok.filter((x) => x.speedup > 1).length,
       best, worst,
-      t1: median(items.map((x) => x[timeKeys[0]]).filter((v) => v)), t2: median(items.map((x) => x[timeKeys[1]]).filter((v) => v)),
+      // median times over the comparable cases only (a version that finds fewer forms is not timed against the other)
+      t1: median(ok.map((x) => x[timeKeys[0]]).filter((v) => v)), t2: median(ok.map((x) => x[timeKeys[1]]).filter((v) => v)),
       cyc: solves.length ? Math.round((100 * solves.filter((s) => s.cyclic).length) / solves.length) + "%" : "–",
       cond: general.length ? (sum(general.map((s) => s.conditions)) / general.length).toFixed(1) : "–",
       maxCond: general.length ? Math.max(...general.map((s) => s.conditions)) : "–",
@@ -756,17 +819,17 @@
     Charts.clear(k);
     k.appendChild(kpi(`PreservedForms speed-up vs ${OLDN}`, pg ? fmtRatio(pg) : "–",
       `geometric mean over ${allComp.length} cases where both return the same forms; ${NEWN} is faster in ${allComp.length ? Math.round(100 * pWins / allComp.length) : 0}% of them`));
-    k.appendChild(kpi("MatrixIntertwiners speed-up vs MeatAxe", ig ? fmtRatio(ig) : "–",
+    k.appendChild(kpi(INT_VS_OLD ? `MatrixIntertwiners speed-up vs ${OLDN}` : "MatrixIntertwiners speed-up vs MeatAxe", ig ? fmtRatio(ig) : "–",
       `geometric mean over ${ints.length} inputs; faster in ${ints.length ? Math.round(100 * iWins / ints.length) : 0}% of them`));
     k.appendChild(kpi(`Cases where ${NEWN} finds more forms`, String(more.length),
       `${OLD_IS_MASTER ? "mostly reducible groups, where master returns nothing. " : ""}Fewer forms than ${OLDN}: ${fewer.length}`,
       fewer.length ? ["bad", `${fewer.length} with fewer forms`] : ["good", `never fewer forms than ${OLDN}`]));
     const bad = invalid.length + wrongInt.length;
     k.appendChild(kpi("Correctness checks", bad ? String(bad) + " failed" : "all passed",
-      `every returned form is checked with ScalarsOfPreservedForm; every intertwiner basis is compared with the MeatAxe (${INTS.filter((x) => x.r.check_kind === "span").length} by span, the rest by dimension)`,
+      `every returned form is checked with ScalarsOfPreservedForm; every intertwiner basis is compared with the MeatAxe (${INTS.filter((x) => x.r.check_kind === "span").length} by span, the rest by dimension)${INT_VS_OLD ? `, and its dimension with ${OLDN}` : ""}`,
       bad ? ["bad", `${invalid.length} invalid forms, ${wrongInt.length} wrong intertwiner spaces`] : ["good", "no wrong results"]));
     const toCard = kpi("Timeouts and errors", String(tPres.length + tInt.length),
-      `PreservedForms: ${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}. MatrixIntertwiners: ${tInt.filter((x) => toCode(x.r) === "MatrixIntertwiners").length} in MatrixIntertwiners, ${tInt.filter((x) => toCode(x.r) === "MeatAxe").length} in the MeatAxe${tInt.some((x) => !toCode(x.r)) ? `, ${tInt.filter((x) => !toCode(x.r)).length} not attributed` : ""}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
+      `PreservedForms: ${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}. MatrixIntertwiners: ${INT_VS_OLD ? `${tInt.length} in ${NEWN}, ${INTS.filter((x) => x.reftimeout).length} in ${OLDN}` : `${tInt.filter((x) => toCode(x.r) === "MatrixIntertwiners").length} in MatrixIntertwiners, ${tInt.filter((x) => toCode(x.r) === "MeatAxe").length} in the MeatAxe${tInt.some((x) => !toCode(x.r)) ? `, ${tInt.filter((x) => !toCode(x.r)).length} not attributed` : ""}`}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
       tPres.length + tInt.length ? ["warn", "click to list them"] : ["good", "none"]);
     if (tPres.length + tInt.length) {
       toCard.classList.add("clickable");
@@ -786,8 +849,8 @@
     lead.textContent = RES.length ? [
       pg ? `On cases where both versions return the same forms, the new PreservedForms is ${pg >= 1 ? fmtRatio(pg) + " faster" : fmtRatio(1 / pg) + " slower"} than ${OLDN} (geometric mean).` : "",
       famG.length ? `Best family: ${famG[0][0]} (${fmtRatio(famG[0][1])}); worst: ${famG[famG.length - 1][0]} (${fmtRatio(famG[famG.length - 1][1])}).` : "",
-      ig ? `MatrixIntertwiners is ${ig >= 1 ? fmtRatio(ig) + " faster" : fmtRatio(1 / ig) + " slower"} than MTX.BasisModuleHomomorphisms overall.` : "",
-      caseG.length ? `It is fastest relative to the MeatAxe on "${caseG[0][0]}" (${fmtRatio(caseG[0][1])}) and slowest on "${caseG[caseG.length - 1][0]}" (${fmtRatio(caseG[caseG.length - 1][1])}).` : "",
+      ig ? `MatrixIntertwiners is ${ig >= 1 ? fmtRatio(ig) + " faster" : fmtRatio(1 / ig) + " slower"} than ${INT_VS_OLD ? `in ${OLDN}` : "MTX.BasisModuleHomomorphisms"} overall.` : "",
+      caseG.length ? `It is fastest relative to ${INT_VS_OLD ? OLDN : "the MeatAxe"} on "${caseG[0][0]}" (${fmtRatio(caseG[0][1])}) and slowest on "${caseG[caseG.length - 1][0]}" (${fmtRatio(caseG[caseG.length - 1][1])}).` : "",
     ].join(" ") : "No results yet.";
 
     const colors = { colorGood: css("--div-b4"), colorBad: css("--div-r4") };
@@ -800,10 +863,10 @@
     };
     Charts.ratioBars($("ov-p-q"), Object.assign({ items: groupBars(comp, (p) => p.q, (k) => "q = " + k, (a, b) => a - b), goodLabel: `${NEWN} faster →`, badLabel: `← ${OLDN} faster` }, colors));
     Charts.ratioBars($("ov-p-n"), Object.assign({ items: groupBars(comp, (p) => p.pn, (k) => "n = " + k, (a, b) => a - b), goodLabel: `${NEWN} faster →`, badLabel: `← ${OLDN} faster` }, colors));
-    Charts.ratioBars($("ov-i-q"), Object.assign({ items: groupBars(ints, (x) => x.q, (k) => "q = " + k, (a, b) => a - b), goodLabel: "MatrixIntertwiners faster →", badLabel: "← MeatAxe faster" }, colors));
-    Charts.ratioBars($("ov-i-n"), Object.assign({ items: groupBars(ints, (x) => x.pn, (k) => "n = " + k, (a, b) => a - b), goodLabel: "MatrixIntertwiners faster →", badLabel: "← MeatAxe faster" }, colors));
+    Charts.ratioBars($("ov-i-q"), Object.assign({ items: groupBars(ints, (x) => x.q, (k) => "q = " + k, (a, b) => a - b), goodLabel: `${INTN} faster →`, badLabel: `← ${REFN} faster` }, colors));
+    Charts.ratioBars($("ov-i-n"), Object.assign({ items: groupBars(ints, (x) => x.pn, (k) => "n = " + k, (a, b) => a - b), goodLabel: `${INTN} faster →`, badLabel: `← ${REFN} faster` }, colors));
     Charts.ratioBars($("ov-p-fam"), Object.assign({ left: 80, items: groupBars(comp, (p) => p.fam, (k) => k, (a, b) => FAMS.indexOf(a) - FAMS.indexOf(b), (k) => { state.sumOpen["sum-pres"] = k; go("pres"); }), goodLabel: `${NEWN} faster →`, badLabel: `← ${OLDN} faster` }, colors));
-    Charts.ratioBars($("ov-i-case"), Object.assign({ left: 118, items: groupBars(ints, (x) => x.case, (k) => k, (a, b) => CASES.indexOf(a) - CASES.indexOf(b), (k) => { state.sumOpen["sum-int"] = k; go("int"); }), goodLabel: "faster →", badLabel: "← MeatAxe faster" }, colors));
+    Charts.ratioBars($("ov-i-case"), Object.assign({ left: 118, items: groupBars(ints, (x) => x.case, (k) => k, (a, b) => CASES.indexOf(a) - CASES.indexOf(b), (k) => { state.sumOpen["sum-int"] = k; go("int"); }), goodLabel: `${INTN} faster →`, badLabel: `← ${REFN} faster` }, colors));
 
     // phase shares per family / case
     // phase breakdown (also used to be on the suite tabs; kept here, near the top)
@@ -815,7 +878,7 @@
     phaseBreakdown("ov-phase-master", presRows("master"), OLD_PH, (runs) => meanShares(runs, OLD_PH));
     const intRows = CASES.map((c) => ({ key: c, label: c, onClick: toInt(c), items: bigOnly(INTS.filter((x) => x.case === c), (x) => x.case) }));
     phaseBreakdown("ov-phase-int", intRows, INT_PH, (xs) => meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH));
-    phaseBreakdown("ov-phase-mtx", intRows, MTX_PH, mtxShares);
+    phaseBreakdown("ov-phase-mtx", intRows, REF_PH, refShares);
 
     // exit reasons
     const exitCats = CASES.map((c) => {
@@ -921,8 +984,8 @@
 
   function intTooltip(x) {
     const rows = [
-      { label: "MatrixIntertwiners", value: x.timeout ? "timeout" : fmtMs(x.mine), color: css("--series-1") },
-      { label: "MeatAxe", value: fmtMs(x.mtx), color: css("--series-2") },
+      { label: INTN, value: x.timeout ? "timeout" : fmtMs(x.mine), color: css("--series-1") },
+      { label: REFN, value: x.reftimeout ? "timeout" : fmtMs(x.mtx), color: css("--series-2") },
       { label: "speed-up", value: fmtRatio(x.speedup) },
       { label: "Hom dimension", value: x.r.dim != null ? String(x.r.dim) : "–" },
     ];
@@ -994,6 +1057,49 @@
     return node;
   }
 
+  // the step that grows fastest among those with at least 5% of the time at the largest n
+  const topStep = (r, phaseKeys) => {
+    const relevant = phaseKeys.filter((k) => r.phase[k] && r.bigShare[k] >= 0.05);
+    return relevant.length ? relevant.reduce((a, b) => (r.phase[b].k > r.phase[a].k ? b : a)) : null;
+  };
+  // A few lines instead of the full table: typical exponents, where the new code grows faster than
+  // the old one, and the step most often limiting for larger n. labels: [row kind, new, old].
+  function growthSummary(boxId, rows, phaseKeys, labels) {
+    const box = $(boxId);
+    Charts.clear(box);
+    const kOf = (e) => (e ? e.k : null);
+    const fmtK = (k) => (k == null ? "–" : "n^" + k.toFixed(1));
+    const kn = rows.map((r) => kOf(r.eNew)).filter((k) => k != null), ko = rows.map((r) => kOf(r.eOld)).filter((k) => k != null);
+    const diffs = rows.filter((r) => r.eNew && r.eOld).map((r) => ({ r, d: r.eNew.k - r.eOld.k }));
+    const faster = diffs.filter((x) => x.d > 0.3).sort((a, b) => b.d - a.d);
+    const slower = diffs.filter((x) => x.d < -0.3);
+    const tops = {};
+    for (const r of rows) { const t = topStep(r, phaseKeys); if (t) (tops[t] = tops[t] || []).push(r.key); }
+    const topList = Object.entries(tops).sort((a, b) => b[1].length - a[1].length);
+    const many = labels[0] === "family" ? "families" : labels[0] + "s";
+    const chip = (x) => {
+      const b = el("button", { class: "chip", type: "button", text: `${x.r.key} ${fmtK(x.r.eNew.k)} vs ${fmtK(x.r.eOld.k)}` });
+      b.addEventListener("click", x.r.onClick);
+      return b;
+    };
+    const items = [
+      ["typical growth", `${labels[1]} ≈ ${fmtK(kn.length ? median(kn) : null)}` + (labels[2] ? `, ${labels[2]} ≈ ${fmtK(ko.length ? median(ko) : null)}` : "") + ` (median over ${kn.length} ${many})`],
+    ];
+    if (labels[2]) {
+      items.push([`grows faster than ${labels[2]}`, faster.length ? el("span", { class: "chips" }, faster.map(chip)) : statusBadge("good", "none")]);
+      items.push([`grows slower than ${labels[2]}`, `${slower.length} of ${diffs.length} ${many}`]);
+    }
+    items.push(["likely bottleneck at larger n", topList.length ? topList.map(([k, fs]) => `${PH[k].label} (${fs.length})`).join(", ") : "–"]);
+    const help = {
+      "typical growth": "Fitted exponent k in time ≈ c·n^k: least-squares slope of log(time) against log(n) over the three largest n of each field size, median over field sizes, then the median over all rows. Below about 2, n is still too small for the asymptotic cost to show.",
+      "likely bottleneck at larger n": "For each row: of the steps with at least 5% of the time at the largest n, the one with the largest exponent. Counted over the rows; the full table below has the numbers.",
+    };
+    help[`grows faster than ${labels[2]}`] = `Rows where the exponent of ${labels[1]} is more than 0.3 above that of ${labels[2]}: ${labels[1]} loses ground for larger n there, even if it wins now. Click to open it in the case explorer.`;
+    help[`grows slower than ${labels[2]}`] = `Rows where the exponent of ${labels[1]} is more than 0.3 below that of ${labels[2]}.`;
+    Object.assign(HELP, help);   // kvList shows HELP[label] on hover
+    box.appendChild(kvList(items));
+  }
+
   function scalingTable(boxId, rows, phaseKeys, labels) {
     const box = $(boxId);
     Charts.clear(box);
@@ -1014,8 +1120,7 @@
     const tb = el("tbody");
     for (const r of rows) {
       // only phases that matter at the largest n (>= 5% share) can be "the" fastest-growing step
-      const relevant = phaseKeys.filter((k) => r.phase[k] && r.bigShare[k] >= 0.05);
-      const top = relevant.length ? relevant.reduce((a, b) => (r.phase[b].k > r.phase[a].k ? b : a)) : null;
+      const top = topStep(r, phaseKeys);
       const diff = r.eNew && r.eOld ? r.eNew.k - r.eOld.k : null;
       const first = [el("td", { text: r.key }), el("td", { class: "num" }, [expCell(r.eNew, false, { title: `${r.key}: ${labels[1]}, total time` })])];
       if (hasOld) {
@@ -1057,6 +1162,7 @@
       if (spec.items.length > (spec.max || 8)) card.appendChild(el("div", { class: "meta", text: `and ${spec.items.length - (spec.max || 8)} more (see All results)` }));
     }
     container.appendChild(card);
+    return card;
   }
   const fasterText = (r) => (r >= 1 ? fmtRatio(r) + " faster" : fmtRatio(1 / r) + " slower");
   const rejectedOf = (s) => (s.verify || []).filter((v) => v === "rejected").length;
@@ -1163,8 +1269,8 @@
       { label: `${NEWN} faster`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : (r.more && !r.nok ? `${OLDN} finds fewer forms${OLD_IS_MASTER ? " (reducible)" : ""}` : "–") },
       { label: "worst", get: (r) => r.worst ? `${fmtRatio(r.worst.speedup)} (${where(r.worst)})` : (r.more && !r.nok ? `${NEWN}: ${fmtMs(r.tmin)} – ${fmtMs(r.tmax)}` : "–") },
-      { label: `median time ${NEWN}`, num: true, get: (r) => fmtMs(r.t1) },
-      { label: `median time ${OLDN}`, num: true, get: (r) => (r.more && !r.nok && OLD_IS_MASTER ? fmtMs(r.t2) + " (stops early)" : fmtMs(r.t2)) },
+      { label: `median time ${NEWN}`, num: true, get: (r) => fmtMs(r.t1), title: "median over the comparable cases (same forms in both versions)" },
+      { label: `median time ${OLDN}`, num: true, get: (r) => (!r.nok ? "not comparable" : fmtMs(r.t2)), title: "median over the comparable cases (same forms in both versions)" },
       { label: "cyclic found", num: true, get: (r) => r.cyc, title: "share of intertwiner computations that found a cyclic element" },
       { label: "avg conditions", num: true, get: (r) => r.cond },
       { label: "more / fewer forms", num: true, get: (r) => (r.fewer ? statusBadge("bad", `${r.more} / ${r.fewer}`) : `${r.more} / ${r.fewer}`), title: `Cases where ${NEWN} returns more / fewer forms than ${OLDN}.` },
@@ -1177,21 +1283,17 @@
 
     // scaling
     const bR = (p) => p.branch && p.branch.run;
-    scalingTable("pres-scaling", FAMS.map((f) => {
+    const presRows = FAMS.map((f) => {
       const ps = GRID.filter((p) => p.fam === f);
       const phase = {};
       for (const k of BRANCH_PH.filter((k) => k !== "other")) phase[k] = exponent(ps, (p) => (bR(p) ? phaseMs(bR(p), BRANCH_PH)[k] : null));
       const big = bigShares(ps, bR, BRANCH_PH);
-      return { key: f, eNew: exponent(ps, (p) => p.bms), eOld: exponent(ps, (p) => p.mms), phase, bigShare: big.sh, bigN: big.n, onClick: () => explore("preserved", f) };
-    }), BRANCH_PH.filter((k) => k !== "other"), ["family", NEWN, OLDN]);
-    const mR = (p) => p.master && p.master.run;
-    scalingTable("pres-scaling-master", FAMS.map((f) => {
-      const ps = GRID.filter((p) => p.fam === f && p.status !== "more");
-      const phase = {};
-      for (const k of OLD_PH.filter((k) => k !== "other")) phase[k] = exponent(ps, (p) => (mR(p) ? phaseMs(mR(p), OLD_PH)[k] : null));
-      const big = bigShares(ps, mR, OLD_PH);
-      return { key: f, eNew: exponent(ps, (p) => p.mms), phase, bigShare: big.sh, bigN: big.n, onClick: () => explore("preserved", f) };
-    }), OLD_PH.filter((k) => k !== "other"), ["family", `${OLDN} total`, null]);
+      // the old version's exponent only where it returns the same forms (master gives up on reducible groups)
+      const same = ps.filter((p) => p.status !== "more");
+      return { key: f, eNew: exponent(ps, (p) => p.bms), eOld: same.length ? exponent(same, (p) => p.mms) : null, phase, bigShare: big.sh, bigN: big.n, onClick: () => explore("preserved", f) };
+    });
+    growthSummary("pres-growth", presRows, BRANCH_PH.filter((k) => k !== "other"), ["family", NEWN, OLDN]);
+    scalingTable("pres-scaling", presRows, BRANCH_PH.filter((k) => k !== "other"), ["family", NEWN, OLDN]);
 
     // findings
     const box = $("pres-findings");
@@ -1246,18 +1348,18 @@
       const xs = INTS.filter((x) => x.case === c);
       return Object.assign({ key: c, to: xs.filter((x) => x.timeout).length, wrong: xs.filter((x) => x.ok === false).length,
         dim: uniq(xs.map((x) => x.r.dim).filter((d) => d != null)).sort(byNum),
-        shares: meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH), mtxShares: mtxShares(xs) }, summaryStats(xs, ["mine", "mtx"]));
+        shares: meanShares(xs.map((x) => x.r.run).filter(Boolean), INT_PH), mtxShares: refShares(xs) }, summaryStats(xs, ["mine", "mtx"]));
     });
     summaryTable("sum-int", [
       { label: "case", get: (r) => r.key },
       { label: "geo. mean", num: true, get: (r) => ratioBadge(r.g) },
       { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "mean share of the running time per algorithm step; hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
-      { label: "faster than MTX", num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
+      { label: `faster than ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : "–" },
       { label: "worst", get: (r) => r.worst ? `${fmtRatio(r.worst.speedup)} (${where(r.worst)})` : "–" },
       { label: "median time", num: true, get: (r) => fmtMs(r.t1) },
-      { label: "median MTX", num: true, get: (r) => fmtMs(r.t2) },
+      { label: `median ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => fmtMs(r.t2) },
       { label: "Hom dim", get: (r) => (r.dim.length > 4 ? `${r.dim[0]} … ${r.dim[r.dim.length - 1]}` : r.dim.join(", ")) },
       { label: "cyclic found", num: true, get: (r) => r.cyc },
       { label: "avg blocks", num: true, get: (r) => r.blocks, title: "average number of Frobenius blocks of the element used" },
@@ -1269,46 +1371,48 @@
     const iNs = uniq(INTS.map((x) => x.pn)).sort(byNum), iQs = uniq(INTS.map((x) => x.pq)).sort(byNum);
     summaryHeat("sum-int-n", CASES, iNs, INTS, (x) => x.case, (x) => x.pn, "n", openRow);
     summaryHeat("sum-int-q", CASES, iQs, INTS, (x) => x.case, (x) => x.pq, "q", openRow);
-    divLegend($("int-legend"), "MatrixIntertwiners faster", "MeatAxe faster");
+    divLegend($("int-legend"), `${INTN} faster`, `${REFN} faster`);
 
     const rOf = (x) => x.r.run;
-    scalingTable("int-scaling", CASES.map((c) => {
+    const intRows = CASES.map((c) => {
       const xs = INTS.filter((x) => x.case === c);
       const phase = {};
       for (const k of INT_PH.filter((k) => k !== "other")) phase[k] = exponent(xs, (x) => (rOf(x) ? phaseMs(rOf(x), INT_PH)[k] : null));
       const big = bigShares(xs, rOf, INT_PH);
       return { key: c, eNew: exponent(xs, (x) => x.mine), eOld: exponent(xs, (x) => x.mtx), phase, bigShare: big.sh, bigN: big.n, onClick: () => explore("intertwiners", c) };
-    }), INT_PH.filter((k) => k !== "other"), ["case", "MatrixIntertwiners", "MeatAxe"]);
+    });
+    growthSummary("int-growth", intRows, INT_PH.filter((k) => k !== "other"), ["case", INTN, REFN]);
+    scalingTable("int-scaling", intRows, INT_PH.filter((k) => k !== "other"), ["case", INTN, REFN]);
 
     const box = $("int-findings");
     Charts.clear(box);
     const ok = INTS.filter((x) => x.speedup && x.ok && x.mine + x.mtx > 2);
     findingCard(box, {
-      title: "Slowest against the MeatAxe", why: "Inputs where the MeatAxe wins, worst first. Usually inputs without cyclic elements; open one to see which step costs the time.",
-      items: [...ok].sort((a, b) => a.speedup - b.speedup).filter((x) => x.speedup < 1).map((x) => ({ title: x.label, meta: `MatrixIntertwiners ${fmtMs(x.mine)} · MeatAxe ${fmtMs(x.mtx)}${x.solve ? ` · ${x.solve.g_blocks} blocks, ${x.solve.conditions} conditions` : ""}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
-      emptyText: "Never slower than the MeatAxe.", emptyGood: true,
+      title: `Slowest against ${INT_VS_OLD ? OLDN : "the MeatAxe"}`, why: INT_VS_OLD ? `Inputs where ${OLDN} was faster, worst first; open one to compare the steps.` : "Inputs where the MeatAxe wins, worst first. Usually inputs without cyclic elements; open one to see which step costs the time.",
+      items: [...ok].sort((a, b) => a.speedup - b.speedup).filter((x) => x.speedup < 1).map((x) => ({ title: x.label, meta: `${INTN} ${fmtMs(x.mine)} · ${REFN} ${fmtMs(x.mtx)}${x.solve ? ` · ${x.solve.g_blocks} blocks, ${x.solve.conditions} conditions` : ""}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
+      emptyText: `Never slower than ${INT_VS_OLD ? OLDN : "the MeatAxe"}.`, emptyGood: true,
     });
     findingCard(box, {
-      title: "Largest speed-ups", why: "Inputs where MatrixIntertwiners gains the most.",
-      items: [...ok].sort((a, b) => b.speedup - a.speedup).filter((x) => x.speedup > 1).map((x) => ({ title: x.label, meta: `MatrixIntertwiners ${fmtMs(x.mine)} · MeatAxe ${fmtMs(x.mtx)}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
+      title: "Largest speed-ups", why: `Inputs where ${INTN} gains the most.`,
+      items: [...ok].sort((a, b) => b.speedup - a.speedup).filter((x) => x.speedup > 1).map((x) => ({ title: x.label, meta: `${INTN} ${fmtMs(x.mine)} · ${REFN} ${fmtMs(x.mtx)}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
     });
     const wrong = INTS.filter((x) => x.ok === false);
     findingCard(box, {
-      title: "Results that differ from the MeatAxe", count: wrong.length,
-      why: "Dimension or span of the intertwiner space differs from MTX.BasisModuleHomomorphisms.",
-      items: wrong.map((x) => ({ title: x.label, meta: `dim ${x.r.dim} vs MeatAxe ${x.r.mtx_dim} (${x.r.check_kind})`, value: "", onClick: () => exploreInt(x) })),
-      emptyText: "Every result matches the MeatAxe.", emptyGood: true,
+      title: INT_VS_OLD ? `Results that differ from the MeatAxe or ${OLDN}` : "Results that differ from the MeatAxe", count: wrong.length,
+      why: `Dimension or span of the intertwiner space differs from MTX.BasisModuleHomomorphisms${INT_VS_OLD ? `, or the dimension differs from ${OLDN}` : ""}.`,
+      items: wrong.map((x) => ({ title: x.label, meta: `dim ${x.r.dim} vs MeatAxe ${x.r.mtx_dim} (${x.r.check_kind})${INT_VS_OLD ? ` · ${OLDN}: ${x.ref.dim}` : ""}`, value: "", onClick: () => exploreInt(x) })),
+      emptyText: INT_VS_OLD ? `Every result matches the MeatAxe and ${OLDN}.` : "Every result matches the MeatAxe.", emptyGood: true,
     });
     const early = INTS.filter((x) => x.solve && x.speedup && (x.solve.gcd_exit || (x.solve.kernel || [])[0] === 0)).sort((a, b) => b.speedup - a.speedup);
     findingCard(box, {
       title: "Hom = 0 detected early", count: early.length,
       why: "The gcd test on minimal polynomials, or the first condition, already proved that no intertwiner exists. These are the cheapest possible runs; inputs with Hom = 0 that are not in this list needed more work.",
-      items: early.map((x) => ({ title: x.label, meta: `${x.solve.gcd_exit ? "gcd test" : "first kernel was 0"} · ${fmtMs(x.mine)} vs MeatAxe ${fmtMs(x.mtx)}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
+      items: early.map((x) => ({ title: x.label, meta: `${x.solve.gcd_exit ? "gcd test" : "first kernel was 0"} · ${fmtMs(x.mine)} vs ${REFN} ${fmtMs(x.mtx)}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
       max: 6,
     });
     const runs = INTS.filter((x) => x.r.run).map((x) => ({ label: x.label, run: x.r.run, total: x.mine, reps: (x.r.totals_ns || []).map((t) => t / 1e6), onClick: () => exploreInt(x) }));
     const solveItems = INTS.filter((x) => x.solve).map((x) => ({ s: x.solve, label: x.label, total: x.mine, onClick: () => exploreInt(x) }));
-    commonFindings(box, runs, INT_PH, solveItems, "MatrixIntertwiners", "MeatAxe");
+    commonFindings(box, runs, INT_PH, solveItems, INTN, REFN);
     const to = INTS.filter((x) => x.timeout);
     findingCard(box, {
       title: "Timeouts and errors", count: to.length,
@@ -1385,7 +1489,7 @@
         },
       });
     } else {
-      $("x-nav-note").textContent = `Every (n, q) that was run for ${x.fam}. Colour: speed-up against ${x.suite === "preserved" ? OLDN : "the MeatAxe"}; the selected run has a dark frame. Click a cell to switch, or use the arrow keys (← → n, ↑ ↓ q). The address bar links to this run.`;
+      $("x-nav-note").textContent = `Every (n, q) that was run for ${x.fam}. Colour: speed-up against ${x.suite === "preserved" ? OLDN : INT_VS_OLD ? OLDN : "the MeatAxe"}; the selected run has a dark frame. Click a cell to switch, or use the arrow keys (← → n, ↑ ↓ q). The address bar links to this run.`;
       Charts.heatmap($("x-nav"), {
         rows: ns.map((n) => ({ key: n, label: "n = " + ((items.find((it) => it.pn === n) || {}).n || n) })), cols: qs.map((q) => ({ key: q, label: String(q) })), xTitle: "field size q", left: 74, cellH: 26,
         cell: (r, c) => {
@@ -1400,7 +1504,7 @@
         },
       });
     }
-    divLegend($("x-nav-legend"), `${x.suite === "preserved" ? NEWN : "MatrixIntertwiners"} faster`, x.suite === "preserved" ? `${OLDN} faster` : "MeatAxe faster");
+    divLegend($("x-nav-legend"), `${x.suite === "preserved" ? NEWN : INTN} faster`, `${x.suite === "preserved" ? OLDN : REFN} faster`);
 
     $("x-gap-code").textContent = gapCode(cur);
     if (state.tab === "explore") navHash("#" + ["explore", x.suite, x.fam].concat(named ? [] : [x.pn, x.pq]).map((v) => encodeURIComponent(String(v))).join("/"));
@@ -1468,7 +1572,8 @@
 
   function renderExPair(p) {
     if (!p) { exSummaryCard("No run selected", []); return; }
-    const bRun = p.branch && p.branch.run, mRun = p.master && p.master.run;
+    const bRun = runOrPartial(p.branch), mRun = runOrPartial(p.master);
+    const bPart = !!(bRun && !p.branch.run), mPart = !!(mRun && !p.master.run);
     const reps = (r) => (r && r.totals_ns ? ` (runs: ${r.totals_ns.map((t) => fmtMs(t / 1e6)).join(", ")})` : "");
     exSummaryCard(p.label, [
       ["new version", el("span", {}, [el("b", { text: NEWN + ": " }), p.btimeout ? toText(p.branch) : fmtMs(p.bms) + reps(p.branch)])],
@@ -1481,10 +1586,11 @@
       ["forms valid", p.invalid ? statusBadge("bad", "a form failed the check") : statusBadge("good", "all returned forms are preserved")],
     ]);
     // phases
-    $("x-phase-note").textContent = "Time per phase on the same scale. Hover a segment for its time and share.";
+    $("x-phase-note").textContent = "Time per phase on the same scale. Hover a segment for its time and share." +
+      (bPart || mPart ? ` A bar marked "until stopped" is the repetition that ran into the time limit: its phases up to the kill (the last ${Math.max(bPart ? bRun.snapshot_age_s || 0 : 0, mPart ? mRun.snapshot_age_s || 0 : 0)} s booked to the phase that was running then).` : "");
     const cats = [];
-    if (bRun) cats.push({ key: "b", label: NEWN, ph: phaseMs(bRun, BRANCH_PH) });
-    if (mRun) cats.push({ key: "m", label: OLDN, ph: phaseMs(mRun, OLD_PH) });
+    if (bRun) cats.push({ key: "b", label: NEWN + (bPart ? " (until stopped)" : ""), ph: phaseMs(bRun, BRANCH_PH) });
+    if (mRun) cats.push({ key: "m", label: OLDN + (mPart ? " (until stopped)" : ""), ph: phaseMs(mRun, OLD_PH) });
     const allKeys = uniq([...BRANCH_PH.filter((k) => k !== "other"), ...OLD_PH.filter((k) => k !== "other"), "other"]);
     Charts.stack($("x-phases"), { categories: cats, segments: segs(allKeys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 70 });
     // steps
@@ -1494,39 +1600,47 @@
       box.appendChild(el("div", { class: "empty", text: "Provisional data: the run is still going, so only the median time of this case is known. Phases, steps and per-run times appear once the run has finished." }));
       if (!bRun) return;
     }
+    if (bPart) box.appendChild(el("p", { class: "note", text: `${NEWN} was stopped in repetition ${bRun.rep}; the steps below are what it recorded until then (the chosen element and its Frobenius blocks, the kernel sizes so far).` }));
     const g = el("div", { class: "grid cols-2" });
     box.appendChild(g);
     const sc = el("div", { class: "card" }, [el("h3", { text: "Scalars" }),
       el("p", { class: "note", text: "Possible scalars per generator from the characteristic polynomials; PreservedFormspace runs once per combination." })]);
     sc.appendChild(kvList(bRun ? bRun.scalars.map((s) => [s.kind, s.ok ? `${s.per_gen.join(" · ")} per generator = ${s.combos} combination${s.combos === 1 ? "" : "s"}, ${fmtMs(s.ns / 1e6)}` : `no scalar possible (${fmtMs(s.ns / 1e6)})`]) : [["–", "no data"]]));
     g.appendChild(sc);
-    exSolveCards(g, p.solves);
-    box.appendChild(el("div", { style: "margin-top:14px" }, [solveTable(p.solves)]));
+    const solves = p.solves.length ? p.solves : (bRun && bRun.solves) || [];
+    exSolveCards(g, solves);
+    box.appendChild(el("div", { style: "margin-top:14px" }, [solveTable(solves)]));
   }
 
   function renderExInt(xi) {
     if (!xi) { exSummaryCard("No run selected", []); return; }
     const r = xi.r;
     const reps = (arr) => (arr ? ` (runs: ${arr.map((t) => fmtMs(t / 1e6)).join(", ")})` : "");
+    const o = xi.ref;
     exSummaryCard(xi.label, [
-      ["MatrixIntertwiners", xi.timeout ? toText(r) : fmtMs(xi.mine) + reps(r.totals_ns)],
-      ["MeatAxe", (xi.mtx ? fmtMs(xi.mtx) + reps(r.mtx_ns) : r.mtx_timeout_s ? `timeout (> ${r.mtx_timeout_s} s)` : "–") + (r.mtx_from ? ` · not rerun: GAP's code, result from run ${runLabel(r.mtx_from)} on the same input` : "")],
+      [INTN, xi.timeout ? toText(r) : fmtMs(xi.mine) + reps(r.totals_ns)],
+      INT_VS_OLD ? [OLDN, xi.reftimeout ? toText(o) : fmtMs(xi.mtx) + reps(o.totals_ns)] : null,
+      [INT_VS_OLD ? "MeatAxe (check only)" : "MeatAxe", (xi.mtx ? fmtMs(xi.mtx) + reps(r.mtx_ns) : r.mtx_timeout_s ? `timeout (> ${r.mtx_timeout_s} s)` : "–") + (r.mtx_from ? ` · not rerun: GAP's code, result from run ${runLabel(r.mtx_from)} on the same input` : "")],
       ["speed-up", xi.speedup ? ratioBadge(xi.speedup) : "–"],
       ["n, q, generators", `${xi.n}, ${xi.q}, ${r.ngens || "?"}`],
       ["module", r.irreducible == null ? "–" : r.irreducible ? (r.abs_irreducible ? "absolutely irreducible" : "irreducible, not absolutely irreducible") : "reducible"],
-      ["Hom dimension", r.dim != null ? `${r.dim} (MeatAxe: ${r.mtx_dim})` : "–"],
+      ["Hom dimension", r.dim != null ? `${r.dim} (MeatAxe: ${r.mtx_dim}${INT_VS_OLD ? `, ${OLDN}: ${o.dim != null ? o.dim : "–"}` : ""})` : "–"],
       ["check", xi.ok == null ? "–" : xi.ok ? statusBadge("good", `same space as the MeatAxe (compared by ${r.check_kind})`) : statusBadge("bad", "differs from the MeatAxe")],
-    ]);
-    $("x-phase-note").textContent = "Time per phase of MatrixIntertwiners against the MeatAxe, on the same scale.";
+    ].filter(Boolean));
+    $("x-phase-note").textContent = `Time per phase of ${INTN} against ${INT_VS_OLD ? OLDN : "the MeatAxe"}, on the same scale.`;
     const cats = [];
-    if (r.run) cats.push({ key: "mine", label: "MatrixIntertwiners", ph: phaseMs(r.run, INT_PH) });
-    if (xi.mtx) cats.push({ key: "mtx", label: "MeatAxe", ph: mtxPhaseMs(r, xi.mtx) });
+    const iRun = runOrPartial(r), iPart = !!(iRun && !r.run);
+    if (iRun) cats.push({ key: "mine", label: INTN + (iPart ? " (until stopped)" : ""), ph: phaseMs(iRun, INT_PH) });
+    if (INT_VS_OLD) {
+      const oRun = runOrPartial(o);
+      if (oRun) cats.push({ key: "old", label: OLDN + (!o.run ? " (until stopped)" : ""), ph: phaseMs(oRun, INT_PH) });
+    } else if (xi.mtx) cats.push({ key: "mtx", label: "MeatAxe", ph: mtxPhaseMs(r, xi.mtx) });
     Charts.stack($("x-phases"), { categories: cats, segments: segs([...INT_PH, ...MTX_PH.filter((k) => cats.some((c) => c.ph[k] > 0))]), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 130 });
     const box = $("x-steps");
     Charts.clear(box);
     const g = el("div", { class: "grid cols-2" });
     box.appendChild(g);
-    const solves = (r.run && r.run.solves) || [];
+    const solves = (iRun && iRun.solves) || [];
     exSolveCards(g, solves);
     if (!solves.length) box.appendChild(el("div", { class: "empty", text: xi.timeout ? "The run timed out, so no steps were recorded." : "No steps recorded." }));
   }
@@ -1569,13 +1683,14 @@
     const pres = x.suite === "preserved";
     const newOf = (it) => (pres ? it.bms : it.mine), oldOf = (it) => (pres ? it.mms : it.mtx);
     const toNew = (it) => (pres ? it.btimeout : it.timeout);
-    const names = pres ? [NEWN, OLDN] : ["MatrixIntertwiners", "MeatAxe"];
+    const names = pres ? [NEWN, OLDN] : [INTN, REFN];
     const atQ = items.filter((it) => it.pq === cur.pq), atN = items.filter((it) => it.pn === cur.pn);
     $("x-ctx-n-title").textContent = `Time against n at q = ${cur.q}`;
     $("x-ctx-q-title").textContent = `Time against q at n = ${cur.n}`;
     const mk = (list, xOf) => [
       { name: names[0], color: css("--series-1"), points: list.map((it) => ({ x: xOf(it), y: newOf(it), timeout: toNew(it) })).filter((p) => p.y || p.timeout) },
-      { name: names[1], color: css("--series-2"), points: list.map((it) => ({ x: xOf(it), y: oldOf(it) })).filter((p) => p.y) },
+      // the old version only where it returns the same result (master on a reducible group is fast because it finds nothing)
+      { name: names[1], color: css("--series-2"), points: list.filter((it) => !pres || it.comparable).map((it) => ({ x: xOf(it), y: oldOf(it) })).filter((p) => p.y) },
     ];
     Charts.lines(nBox, { xlog: true, ylog: true, xTitle: "n", yTitle: "time (ms)", tipFormat: fmtMs, endLabels: true, markX: cur.n, series: mk(atQ, (it) => it.n),
       onClickX: (n) => { const it = atQ.find((y) => y.n === n); if (it) { x.pn = it.pn; renderExplorer(); } } });
@@ -1596,7 +1711,7 @@
       const conds = solves.filter((s) => !s.gcd_exit && s.path !== "single generator").map((s) => s.conditions);
       const info = INT_INFO[c] || { tags: [], text: "" };
       const card = el("div", { class: "card case-card", style: "cursor:pointer", onclick: () => explore("intertwiners", c) }, [
-        el("h3", {}, [el("span", { text: c }), el("span", { class: "badge" }, [el("i", { class: "dot", style: `background:${divColor(g)}` }), g ? fmtRatio(g) + " vs MeatAxe" : "–"])]),
+        el("h3", {}, [el("span", { text: c }), el("span", { class: "badge" }, [el("i", { class: "dot", style: `background:${divColor(g)}` }), g ? fmtRatio(g) + " vs " + REFN : "–"])]),
         el("div", { class: "tag", text: info.tags.join(" · ") }),
         el("p", { text: info.text }),
         el("div", { class: "facts" }, [
@@ -1667,7 +1782,7 @@
       ]);
       return { cols, rows, num: [1, 2, 3, 4, 5, 11], ms: [3, 4], ratio: [5], click: (i) => explorePair(list[i]) };
     }
-    const cols = ["case", "n", "q", "MatrixIntertwiners ms", "MeatAxe ms", "speed-up", "timed out", "Hom dim", "module", "cyclic", "blocks g", "candidates", "vectors", "conditions", "finished by", "check"];
+    const cols = ["case", "n", "q", INTN + " ms", REFN + " ms", "speed-up", "timed out", "Hom dim", "module", "cyclic", "blocks g", "candidates", "vectors", "conditions", "finished by", "check"];
     const list = state.tOnlyTO ? INTS.filter((x) => x.timeout) : INTS;
     const rows = list.map((x) => {
       const s = x.solve, r = x.r;
@@ -1745,7 +1860,7 @@
     const ul = (items) => el("ul", {}, items.map((i) => el("li", {}, typeof i === "string" ? [i] : i)));
     const code = (t) => el("code", { text: t });
     m.appendChild(el("h2", { text: "How the numbers are made" }));
-    m.appendChild(P(`Each suite runs in fresh GAP processes (${META.gap || "GAP"}) started by benchmarking/run.py, up to ${META.jobs || "?"} in parallel. Every run measures the working tree (or a commit given with --ref) and, unless left out, master (extracted with git archive into benchmarking/.cache/master). Every run is kept on its own and never merged with other runs (older ones can be marked deprecated with ./run.py --deprecate); the selectors at the top pick the two runs this page compares, and only cases measured in both are shown (now ${NEWV ? vLabel(NEWV) : "the branch"} against ${OLDV ? vLabel(OLDV) : "master"}). MatrixIntertwiners results always come from the new version and are compared with the MeatAxe.`));
+    m.appendChild(P(`Each suite runs in fresh GAP processes (${META.gap || "GAP"}) started by benchmarking/run.py, up to ${META.jobs || "?"} in parallel. Every run measures the working tree (or a commit given with --ref) and, unless left out, master (extracted with git archive into benchmarking/.cache/master). Every run is kept on its own and never merged with other runs (older ones can be marked deprecated with ./run.py --deprecate); the selectors at the top pick the two runs this page compares, and only cases measured in both are shown (now ${NEWV ? vLabel(NEWV) : "the branch"} against ${OLDV ? vLabel(OLDV) : "master"}). MatrixIntertwiners of the new version is compared with the old version's MatrixIntertwiners when the old version is new code with intertwiner results, otherwise with the MeatAxe (now ${INT_VS_OLD ? OLDN : "the MeatAxe"}).`));
     m.appendChild(H("Timing"));
     m.appendChild(ul([
       `Every case runs ${META.reps || "?"} times and the median is shown; a case whose first repetition takes longer than 20 s runs only once (so a large case is one measurement, and the "unstable running time" check cannot see it). Each repetition uses a different, fixed random seed, the same for both versions, and a freshly built group object, so no cached attributes are reused.`,
@@ -1791,7 +1906,24 @@
   // working tree. Every run adds one entry per version it ran; runs are never merged.
   // Change against the baseline = baseline time / version time, so > 1 means the version is faster.
   const VERS = window.BENCH_VERSIONS || [];
-  const REG = 1.25;           // a change by more than this factor counts as a regression / improvement
+  // master has no MatrixIntertwiners; its way of computing intertwiners is the MeatAxe. A full run times
+  // MTX.BasisModuleHomomorphisms on every intertwiner input, so those times (measured in master's run,
+  // not reused from an earlier one) become master's MatrixIntertwiners results: master is then the baseline
+  // of both suites.
+  // a MatrixIntertwiners case that ran out of time while the MeatAxe was running is the MeatAxe's timeout
+  // (master's, below), not the new code's: for the new code it is simply not measured
+  for (const v of VERS) for (const r of v.results) if (v.role !== "master" && r.k.startsWith("i|") && r.to && r.tin === "MeatAxe") { r.to = 0; r.mto = 1; }
+  for (const v of VERS) {
+    if (v.role !== "master" || v.results.some((r) => r.k.startsWith("i|"))) continue;
+    for (const w of VERS) {
+      if (w.role === "master" || w.run !== v.run) continue;
+      for (const r of w.results) {
+        if (!r.k.startsWith("i|")) continue;
+        if (r.m && !r.mf) v.results.push({ k: r.k, n: r.n, q: r.q, t: r.m, f: r.bad ? null : r.f, run: v.run, mtx: 1 });
+        else if (r.mto) v.results.push({ k: r.k, n: r.n, q: r.q, to: 1, tin: "MeatAxe", run: v.run, mtx: 1 });
+      }
+    }
+  }
   const MIN_MS = 5;           // ignore cases faster than this in both versions (timer noise)
   const vName = vLabel;
   const vShort = (v) => `${v.name.length > 14 ? v.name.slice(0, 13) + "…" : v.name} ${v.commit.slice(0, 7)}${v.dirty ? "+" : ""} ${runLabel(runOf(v)).replace(/^(\d+ \w+) \d{4}/, "$1")}${v.deprecated ? " (depr.)" : ""}`;
@@ -1800,35 +1932,180 @@
   const resMap = (v) => v._map || (v._map = new Map(v.results.map((r) => [r.k, r])));
   const famOfKey = (k) => k.split("|")[1];
 
-  // cases of one suite measured in both versions; fields used by summaryHeat / lists
-  function pairItems(A, B, pre) {
-    const ma = resMap(A), out = [];
-    for (const [k, b] of resMap(B)) {
-      if (!k.startsWith(pre + "|")) continue;
-      const a = ma.get(k);
-      if (!a) continue;
+
+  // ---- ranking of several versions
+  // Everything below is computed on the cases that every ticked version of the suite measured
+  // ("common cases"), so all versions are judged on the same inputs. Timing averages use the
+  // common cases that all of them finished with the same result (same number of forms / same
+  // dimension) and that take ≥ MIN_MS somewhere: like the overview, which only averages cases
+  // where both versions agree.
+  // speed-up of a version against the reference code measured in its own run, per case key:
+  // master's PreservedForms (only where master returns the same forms) or the MeatAxe
+  function sameRun(v, pre) {
+    const memo = v._sr || (v._sr = {});
+    if (memo[pre]) return memo[pre];
+    const out = new Map();
+    if (v.role !== "master") {
+      const m = pre === "p" ? VERS.find((w) => w.role === "master" && w.run === v.run) : null;
+      for (const [k, r] of resMap(v)) {
+        if (!k.startsWith(pre + "|") || r.to || !r.t) continue;
+        if (pre === "p") {
+          const mr = m && resMap(m).get(k);
+          if (r.ref && mr && !mr.to && mr.f === r.f && Math.max(r.ref, r.t) >= MIN_MS) out.set(k, r.ref / r.t);
+        } else if (r.m && !r.mf && Math.max(r.m, r.t) >= MIN_MS) out.set(k, r.m / r.t);
+      }
+    }
+    return (memo[pre] = out);
+  }
+
+  // PreservedForms: speed-up = baseline version's time / version's time.
+  // MatrixIntertwiners: speed-up = MeatAxe time / version's time, with the MeatAxe time stored with that
+  // version's result (measured in its run, or reused from an earlier run on the same input: r.mf).
+  function rankModel(vs, pre, base) {
+    const mtx = false;   // both suites: baseline time / version time (master's intertwiner times are the MeatAxe's)
+    const keySets = vs.map((v) => new Set([...resMap(v)].filter(([k, r]) => k.startsWith(pre + "|") && !r.nr).map(([k]) => k)));
+    const common = keySets.length ? [...keySets[0]].filter((k) => keySets.every((s) => s.has(k))) : [];
+    const cases = common.map((k) => {
+      const recs = vs.map((v) => resMap(v).get(k));
       const [, fam, pn, pq] = k.split("|");
       const isNamed = fam === "named";
-      const it = { k, a, b, fam: isNamed ? "named:" + pn : fam, isNamed, pn: isNamed ? pn : +pn, pq: +pq, n: b.n || a.n, q: b.q || a.q,
-        ta: a.t, tb: b.t, toA: !!a.to, toB: !!b.to, to: !!(a.to || b.to),
-        resultChanged: !a.to && !b.to && a.f !== b.f, badB: !!b.bad && !a.bad };
-      it.label = isNamed ? `${pn} (named group)` : `${fam}  n=${it.n} q=${it.q}`;
-      if (it.ta && it.tb) it.change = it.ta / it.tb;
-      // noise reference: master (same run) for PreservedForms, the MeatAxe for MatrixIntertwiners
-      const ra = pre === "p" ? a.ref : a.m, rb = pre === "p" ? b.ref : b.m;
-      if (ra && rb && a.run !== b.run) it.ref = ra / rb;
-      it.big = it.ta != null && it.tb != null && Math.max(it.ta, it.tb) >= MIN_MS;
-      it.speedup = it.big ? it.change : null; it.ok = it.big && !it.to; it.timeout = it.to;
-      out.push(it);
-    }
-    return out;
+      const fin = recs.every((r) => !r.to && r.t != null);
+      const fs = recs.filter((r) => !r.to && r.f != null).map((r) => r.f);
+      const maxF = fs.length ? Math.max(...fs) : null;
+      const timed = fin && new Set(recs.map((r) => r.f)).size === 1 && (!mtx || recs.every((r) => r.m)) &&
+        Math.max(...recs.map((r) => Math.max(r.t, mtx ? r.m : 0))) >= MIN_MS;
+      const r0 = recs.find((r) => r.n != null && r.q != null);   // timeout records may lack n, q
+      const n = r0 ? r0.n : +pn, q = r0 ? r0.q : +pq;
+      return { k, recs, fam: isNamed ? "named" : fam, isNamed, pn: isNamed ? pn : +pn, pq: +pq, n, q, timed, maxF,
+        label: isNamed ? `${pn} (named group)` : `${fam}  n=${n} q=${q}` };
+    });
+    const bi = vs.indexOf(base);
+    const ratio = (c, i) => (mtx ? c.recs[i].m / c.recs[i].t : c.recs[bi].t / c.recs[i].t);
+    const stats = vs.map((v, i) => {
+      const timed = cases.filter((c) => c.timed);
+      const ratios = timed.map((c) => ratio(c, i));
+      const reused = mtx ? cases.filter((c) => c.recs[i].mf).length : 0;
+      // the reference measured in the same run as this version: master's PreservedForms (only where it
+      // returns the same forms) or the MeatAxe; free of machine drift between runs
+      const rs = [...sameRun(v, pre).values()];
+      const refG = geomean(rs), refN = rs.length;
+      const recs = cases.map((c) => c.recs[i]);
+      return { v, g: !mtx && i === bi ? 1 : geomean(ratios), ratios, nTimed: timed.length, reused,
+        mfFrom: mtx ? uniq(cases.map((c) => c.recs[i].mf).filter(Boolean)) : [],
+        to: recs.filter((r) => r.to).length, bad: recs.filter((r) => r.bad).length,
+        fewer: cases.filter((c) => !c.recs[i].to && c.maxF != null && c.recs[i].f != null && c.recs[i].f < c.maxF).length,
+        measured: [...resMap(v).keys()].filter((k) => k.startsWith(pre + "|")).length, refG, refN };
+    });
+    // base: the version the speed-ups are taken against (PreservedForms only); pairBase: first side of the details
+    return { vs, cases, stats, mtx, ratio, base: mtx ? null : base, pairBase: base, refName: mtx ? "the MeatAxe" : vShort(base),
+      common: common.length, timed: cases.filter((c) => c.timed).length };
   }
-  const corrOf = (x) => (x.ref ? x.change / x.ref : x.change);
+
+  // ---- progression charts: x = versions in run order, y = speed-up against the baseline
+  // dims: one or two of "family", "n", "q". One: a chart per value (solid: vs baseline, dashed: vs the
+  // reference of the version's own run). Two: a chart per value of the first, one line per value of the
+  // second (n and q are magnitudes, so their lines use one sequential hue, light = small).
+  const DIM_ORDER = ["family", "n", "q"];
+  function seqColors(k) {
+    const stops = [2, 3, 4, 5, 6, 7].map((i) => css("--seq-" + i));
+    if (k <= stops.length) return stops.slice(stops.length - k);
+    const hex = (h) => [1, 3, 5].map((j) => parseInt(h.trim().slice(j, j + 2), 16));
+    return Array.from({ length: k }, (_, i) => {
+      const t = (i / (k - 1)) * (stops.length - 1), a = Math.floor(t), b = Math.min(a + 1, stops.length - 1), f = t - a;
+      const A = hex(stops[a]), B = hex(stops[b]);
+      return "#" + A.map((v, j) => Math.round(v + (B[j] - v) * f).toString(16).padStart(2, "0")).join("");
+    });
+  }
+  function progressionSection(box, R, pre, suiteName, dimsSel, cv) {
+    const pres = pre === "p";
+    const dimDefs = { family: [pres ? "family" : "input case", (c) => c.fam], n: ["n", (c) => (c.isNamed ? null : c.pn)], q: ["q", (c) => (c.isNamed ? null : c.pq)] };
+    const dims = DIM_ORDER.filter((d) => dimsSel.includes(d));
+    const [main, sub] = dims;
+    const [mainName, mainOf] = dimDefs[main], subDef = sub ? dimDefs[sub] : null;
+    const famSort = (a, b) => { const L = pres ? FAMS : CASES; const ia = L.indexOf(a), ib = L.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); };
+    const sortVals = (d, vals) => (d === "family" ? vals.sort(famSort) : vals.sort(byNum));
+    const bi = R.vs.indexOf(R.pairBase);
+    const geo = (xs, i) => geomean(xs.filter((x) => x.timed).map((x) => R.ratio(x, i)));
+    const allMain = sortVals(main, uniq(R.cases.map(mainOf).filter((c) => c != null)));
+    // only values with comparable cases (all ticked versions finished with the same result)
+    const mains = allMain.filter((c) => R.cases.some((x) => mainOf(x) === c && x.timed));
+    const skipped = allMain.filter((c) => !mains.includes(c)).map((c) => {
+      const xs = R.cases.filter((x) => mainOf(x) === c);
+      const why = xs.some((x) => new Set(x.recs.filter((r) => !r.to).map((r) => r.f)).size > 1) ? "different results" : xs.some((x) => x.recs.some((r) => r.to)) ? "timeouts" : `under ${MIN_MS} ms`;
+      return `${main === "family" ? c : mainName + " = " + c} (${why})`;
+    });
+    const subs = sub ? sortVals(sub, uniq(R.cases.filter((x) => x.timed).map(subDef[1]).filter((c) => c != null))) : [];
+    const subColor = sub ? (sub === "family" ? Object.fromEntries(subs.map((s, i) => [s, css("--series-" + ((i % 8) + 1))])) : Object.fromEntries(seqColors(subs.length).map((c, i) => [subs[i], c]))) : null;
+
+    const charts = mains.map((c) => {
+      const xs = R.cases.filter((x) => mainOf(x) === c);
+      const ts = xs.filter((x) => x.timed);
+      const toCnt = (i) => xs.filter((x) => x.recs[i].to).length;
+      let series;
+      if (!sub) {
+        const pts = R.vs.map((v, i) => {
+          const sr = sameRun(v, pre), rr = xs.map((x) => sr.get(x.k)).filter((y) => y != null);
+          return { i, g: geo(xs, i), ref: geomean(rr), nRef: rr.length, to: toCnt(i) };
+        });
+        series = [
+          { name: `vs ${vShort(R.base)}`, color: css("--series-1"),
+            points: pts.map((q) => ({ x: q.i, y: q.g, timeout: q.to > 0 && q.g == null, hollow: R.vs[q.i].role === "master", note: q.to ? `${q.to} timeout(s) among this version's cases` : null })).filter((q) => q.y || q.timeout) },
+          { name: `vs ${pres ? "master" : "MeatAxe"}, own run`, color: css("--series-1"), dash: true,
+            points: pts.filter((q) => q.ref).map((q) => ({ x: q.i, y: q.ref, note: `own run: ${q.nRef} cases` })) },
+        ];
+      } else {
+        series = subs.map((sv) => {
+          const ys = xs.filter((x) => subDef[1](x) === sv);
+          return { name: `${sub === "family" ? "" : subDef[0] + " = "}${sv}`, color: subColor[sv],
+            points: R.vs.map((v, i) => ({ x: i, y: geo(ys, i), hollow: v.role === "master" })).filter((p) => p.y) };
+        }).filter((s) => s.points.length);
+      }
+      return { c, n: xs.length, nt: ts.length, series, timeouts: R.vs.some((_, i) => toCnt(i) > 0) };
+    }).filter((ch) => ch.series.some((s) => s.points.length));   // e.g. named groups have no n or q
+    const allY = charts.flatMap((ch) => ch.series.flatMap((s) => s.points.map((p) => p.y))).filter((y) => y && isFinite(y));
+    const lo = Math.min(1, ...allY), hi = Math.max(1, ...allY);
+    const e0 = Math.floor(Math.log2(lo)), e1 = Math.ceil(Math.log2(hi));
+    const yMin = Math.pow(2, e0 === Math.log2(lo) ? e0 - 0.25 : e0), yMax = Math.pow(2, e1 === Math.log2(hi) ? e1 + 0.25 : e1);
+    const step = e1 - e0 > 6 ? 2 : 1;   // a wide range: every second power of 2, always including 1×
+    const yTicks = []; for (let e = e0; e <= e1; e++) if (e % step === 0) yTicks.push(Math.pow(2, e));
+
+    box.appendChild(el("h3", { class: "section-sub", text: `${suiteName}: by ${dims.map((d) => dimDefs[d][0]).join(" and ")}` }));
+    box.appendChild(el("p", { class: "lead", text: `Speed-up against the baseline ${vShort(R.base)}${pres ? "" : " (for master: its MeatAxe times)"}, versions in the order of the runs, all charts on the same scale. ${sub
+      ? `One chart per ${mainName}, one line per ${subDef[0]}${sub === "family" ? "" : " (light: small, dark: large)"}.`
+      : `Solid: against the baseline. Dashed: against ${pres ? "master" : "the MeatAxe"} timed in the version's own run (not affected by the machine's speed on the day; missing for --versions branch runs).`} Geometric means over the cases every ticked version finished with the same result; hollow points: master${pres ? "" : " (the MeatAxe)"}. Hover for the numbers.` }));
+    const lg = el("div");
+    box.appendChild(lg);
+    Charts.legend(lg, sub ? subs.map((sv) => ({ label: `${sub === "family" ? "" : subDef[0] + " = "}${sv}`, color: subColor[sv], shape: "line" }))
+      : [{ label: `against the baseline ${vShort(R.base)}`, color: css("--series-1"), shape: "line" }, { label: `against ${pres ? "master" : "the MeatAxe"} of the version's own run`, color: css("--series-1"), shape: "dash" }]);
+    if (skipped.length) box.appendChild(el("p", { class: "note", text: `Left out, no comparable case: ${skipped.join(", ")}.${skipped.some((x) => x.includes("different results")) && R.vs.some((v) => v.role === "master") ? " Master returns no forms for reducible groups; untick master to compare the new-code versions there." : ""}` }));
+    const grid = el("div", { class: "grid cols-3" });
+    box.appendChild(grid);
+    const boxes = charts.map((ch) => {
+      const holder = el("div", { class: "chart" });
+      grid.appendChild(el("div", { class: "card" }, [
+        el("h3", {}, [el("span", { text: main === "family" ? String(ch.c) : `${mainName} = ${ch.c}` }), ch.timeouts ? el("button", {
+          type: "button", class: "badge badge-link", style: "margin-left:8px", text: "has timeouts →", title: "List these timeouts",
+          onclick: () => {   // list the timeouts of this group (switches "Rank by" to this suite if needed)
+            state.cmpSuite = pres ? "preserved" : "intertwiners";
+            cv.toFilter = { pre, dim: main, value: ch.c, label: main === "family" ? String(ch.c) : `${mainName} = ${ch.c}` };
+            renderCompare();
+            const t = document.getElementById("cmp-timeouts");
+            if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+          } }) : null]),
+        el("p", { class: "note", text: `${ch.nt} comparable case${ch.nt === 1 ? "" : "s"}${ch.nt < ch.n ? ` of ${ch.n}` : ""}` }), holder]));
+      return holder;
+    });
+    charts.forEach((ch, j) => Charts.lines(boxes[j], {
+      ylog: true, height: 190, yMin, yMax, yTicks, yFormat: fmtRatio, tipFormat: fmtRatio, refY: 1, noLegend: true, emptyText: "No comparable case.",
+      xValues: R.vs.map((_, i) => i), xFormat: (i) => (R.vs[i] ? (R.vs[i].role === "master" ? "master" : R.vs[i].commit.slice(0, 7)) : ""),
+      tipTitle: (i) => (R.vs[i] ? vName(R.vs[i]) : ""), series: ch.series,
+    }));
+  }
 
   function renderCompare() {
     const box = $("cmp-body");
     Charts.clear(box);
-    for (const id of ["cmp-base", "cmp-detail"]) Charts.clear($(id));
+    Charts.clear($("cmp-base"));
     if (VERS.length < 2) {
       box.appendChild(el("div", { class: "card prose" }, [
         el("p", { text: `${VERS.length === 1 ? "Only one run of one version of the code exists" : "Nothing has been benchmarked"} so far. Every ./run.py adds one entry per version it ran (a commit, or a working tree with uncommitted lib/ changes).` }),
@@ -1836,225 +2113,208 @@
       ]));
       return;
     }
-    const pres = (state.cmpSuite || "preserved") === "preserved", pre = pres ? "p" : "i";
-    const inSuite = VERS.filter((v) => v.results.some((r) => r.k.startsWith(pre + "|")));
     if (!state.cv) {
-      const live = VERS.filter((v) => !v.deprecated);
-      const pool = live.length ? live : VERS;
-      const branches = pool.filter((v) => v.role === "branch");
-      const det = branches[branches.length - 1] || pool[pool.length - 1];
-      const base = pool.find((v) => v.role === "master" && runOf(v) === runOf(det)) || pool.find((v) => v.role === "master") || VERS[0];
       const hide = {};
       for (const v of VERS) if (v.deprecated) hide[v.id] = true;   // deprecated runs: listed, unticked
-      state.cv = { base: base.id, detail: det.id, hide, dim: "family" };
+      state.cv = { base: null, detail: null, hide, dim: "family" };
     }
     const cv = state.cv;
     const byId = (id) => VERS.find((v) => v.id === id);
-    let base = byId(cv.base);
-    if (!base || !inSuite.includes(base)) base = inSuite[0];
-    if (!base) { box.appendChild(el("p", { class: "lead", text: "No version has results for this suite." })); return; }
-    cv.base = base.id;
-    const shown = inSuite.filter((v) => !cv.hide[v.id]);
-    let det = byId(cv.detail);
-    if (!det || det === base || !inSuite.includes(det)) det = shown.filter((v) => v !== base).pop() || inSuite.find((v) => v !== base);
-    if (det) cv.detail = det.id;
-    for (const v of inSuite) {
-      $("cmp-base").appendChild(el("option", { value: v.id, text: vName(v) }));
-      if (v !== base) $("cmp-detail").appendChild(el("option", { value: v.id, text: vName(v) }));
+    const shown = VERS.filter((v) => !cv.hide[v.id]);
+    const SUITES = [["p", "PreservedForms"], ["i", "MatrixIntertwiners"]];
+    const has = (v, pre) => v.results.some((r) => r.k.startsWith(pre + "|"));
+    // baseline: chosen, else the first ticked run of master (the MeatAxe based code), else the oldest
+    // ticked version having the suite
+    const baseFor = (pre) => {
+      const pool = shown.filter((v) => has(v, pre));
+      const b = byId(cv.base);
+      return b && pool.includes(b) ? b : pool.find((v) => v.role === "master") || pool[0] || null;
+    };
+    const M = {};
+    for (const [pre] of SUITES) {
+      const vs = shown.filter((v) => has(v, pre)), b = baseFor(pre);
+      M[pre] = vs.length && b ? rankModel(vs, pre, b) : null;
     }
-    $("cmp-base").value = base.id; if (det) $("cmp-detail").value = det.id;
+    const pres = (state.cmpSuite || "preserved") === "preserved", pre = pres ? "p" : "i";
+    for (const bt of $("cmp-suite").children) bt.classList.toggle("active", bt.dataset.v === (state.cmpSuite || "preserved"));
+    const R = M[pre];
+    const statOf = (pre2, v) => (M[pre2] ? M[pre2].stats.find((s) => s.v === v) : null);
 
-    // ---- the versions
-    box.appendChild(el("h2", { text: "Versions" }));
-    box.appendChild(el("p", { class: "lead", text: "One row per benchmark run of a version of the code, oldest run first; runs are never merged. Every comparison uses only the cases both runs measured. Deprecated runs (./run.py --deprecate) start unticked. Names come from results/labels.json (./run.py --label sets them)." }));
-    const vt = el("table");
-    const vhead = [["show", "Include this version in the charts."], ["version", "Name and commit. +dirty: a run of the working tree with uncommitted lib/ changes; every such run is its own version."],
-      ["commit date", ""], ["commit message", ""], ["cases", "Cases of this suite measured for this version."], ["vs baseline", "Geometric mean of baseline time / version time over the cases both have (≥ 5 ms, no timeout). Above 1× the version is faster."], ["run", "The benchmark run (results/run-<date>.json). Deprecated runs are kept for reference only."]];
-    vt.appendChild(el("thead", {}, el("tr", {}, vhead.map(([h, help], i) => {
-      const th = el("th", { class: i === 4 || i === 5 ? "num" : "", text: h });
-      if (help) { th.classList.add("has-help"); th.setAttribute("tabindex", "0"); Charts.attachTooltip(th, () => ({ title: h, note: [help] })); }
-      return th;
-    }))));
-    const vtb = el("tbody");
-    const overall = {};
-    for (const v of inSuite) {
-      const xs = v === base ? [] : pairItems(base, v, pre).filter((x) => x.ok);
-      overall[v.id] = { g: geomean(xs.map((x) => x.change)), n: xs.length };
+    // baseline selector: all shown versions
+    for (const v of shown) $("cmp-base").appendChild(el("option", { value: v.id, text: vName(v) }));
+    const base = R ? R.pairBase : shown[0];
+    const shownBase = (M.p && M.p.base) || base;   // the selector is the PreservedForms baseline
+    if (shownBase) $("cmp-base").value = shownBase.id;
+
+    // ---- ranking table
+    box.appendChild(el("h2", { text: "Ranking" }));
+    box.appendChild(el("p", { class: "lead", text: `Ranked by ${pres ? "PreservedForms" : "MatrixIntertwiners"} (switch with "Rank by"). Speed-up = baseline time / version time (baseline: the selector above, by default the first ticked run of master). For master, the MatrixIntertwiners columns are the MeatAxe (MTX.BasisModuleHomomorphisms) timed in that run, so the master baseline is the MeatAxe there. Geometric means over the cases every ticked version measured, finished and agreed on${R ? ` (${pres ? "PreservedForms" : "MatrixIntertwiners"}: ${R.timed} of ${R.common} common cases)` : ""}; untick a version that covers only a few cases to widen the common set.` }));
+    box.appendChild(el("p", { class: "note", text: "Why the \"own run\" columns: the same code runs faster or slower on different days (other load, power settings; master itself differs by up to 2× between the two runs of 3 Dec). A full ./run.py also times master and the MeatAxe on the same inputs in the same session, so new code / master (or / MeatAxe) from one run is free of that drift. Runs made with --versions branch have neither, so these columns are empty for them." }));
+    const rankStats = R ? [...R.stats].sort((a, b) => (b.g || 0) - (a.g || 0)) : [];
+    const order = [...rankStats.map((s) => s.v), ...VERS.filter((v) => !rankStats.some((s) => s.v === v)).reverse()];
+    const help = (th, h, txt) => { if (txt) { th.classList.add("has-help"); th.setAttribute("tabindex", "0"); Charts.attachTooltip(th, () => ({ title: h, note: [txt] })); } return th; };
+    const t = el("table");
+    const h1 = [["", 1, ""], ["", 1, ""], ["version", 1, ""], ["PreservedForms", 5, ""], ["MatrixIntertwiners (master: the MeatAxe)", 4, ""], ["run", 1, ""]];
+    t.appendChild(el("thead", {}, [
+      el("tr", {}, h1.map(([h, span]) => el("th", { colspan: String(span), class: span > 1 ? "group" : "", text: h }))),
+      el("tr", {}, [["show", "Include this version in the ranking and the charts."], ["#", "Rank by the selected suite."], ["", "Name, commit, commit message. +dirty: uncommitted lib/ changes."],
+        ["vs baseline", "Baseline time / version time, geometric mean over the common cases."],
+        ["vs master, own run", "Against master timed in the same benchmark run as this version, on the cases where master returns the same forms. Not affected by the machine being faster or slower on another day. Empty for runs made with --versions branch (no master in them)."],
+        ["timeouts", "Timeouts or errors among the common cases."], ["fewer", "Common cases where this version returns fewer forms than another ticked version. Master returns nothing for reducible groups."], ["wrong", "Failed correctness checks among the common cases."],
+        ["vs baseline", "Baseline time / version time over the common cases. With master as baseline this is the MeatAxe time of master's run / MatrixIntertwiners time."],
+        ["vs MeatAxe, own run", "Against the MeatAxe timed in the same benchmark run as this version, on the same inputs (as on the overview). Not affected by the machine being faster or slower on another day. Empty for runs made with --versions branch, which reuse older MeatAxe times."],
+        ["timeouts", "Timeouts or errors among the common cases."], ["wrong", "Results that differ from the MeatAxe, among the common cases. (The intertwiner space is unique, so any difference between versions is an error and shows up here.)"],
+        ["", "Benchmark run of this version."]].map(([h, txt], i) => help(el("th", { class: i >= 3 && i <= 11 ? "num" : "", text: h }), h, txt))),
+    ]));
+    const tb = el("tbody");
+    order.forEach((v) => {
+      const on = !cv.hide[v.id];
       const cb = el("input", { type: "checkbox" });
-      cb.checked = !cv.hide[v.id];
+      cb.checked = on;
       cb.addEventListener("change", () => { cv.hide[v.id] = !cb.checked; renderCompare(); });
-      vtb.appendChild(el("tr", {}, [
+      const cells = (pre2) => {
+        const s = on ? statOf(pre2, v) : null, m = M[pre2];
+        const ncol = pre2 === "p" ? 5 : 4;
+        if (!s) return Array.from({ length: ncol }, () => el("td", { class: "num", text: "–" }));
+        const isBase = s.v === m.base;
+        const first = [
+          el("td", { class: "num" }, [isBase ? el("span", { class: "badge", title: v.role === "master" ? `speed-ups are taken against this run of master${pre2 === "i" ? " (its MeatAxe times)" : " (MeatAxe based)"}` : "", text: v.role === "master" ? (pre2 === "i" ? "baseline (MeatAxe)" : "baseline (MeatAxe code)") : "baseline" }) : s.g ? ratioBadge(s.g) : "–"]),
+          el("td", { class: "num", title: s.refN ? `${s.refN} cases` : "", text: s.refG ? fmtRatio(s.refG) : "–" }),
+        ];
+        return [
+          ...first,
+          el("td", { class: "num" }, [s.to ? statusBadge("warn", String(s.to)) : "0"]),
+          pre2 === "p" ? el("td", { class: "num", text: String(s.fewer) }) : null,
+          el("td", { class: "num" }, [s.bad ? statusBadge("bad", String(s.bad)) : "0"]),
+        ];
+      };
+      const rank = on && R ? rankStats.findIndex((s) => s.v === v) : -1;
+      tb.appendChild(el("tr", { class: on ? "" : "muted", style: on ? "" : "opacity:0.55" }, [
         el("td", {}, [cb]),
-        el("td", {}, [el("b", { text: v.name }), el("span", { class: "mono", text: ` ${v.commit.slice(0, 7)}${v.dirty ? "+dirty" : ""}` }), v === base ? el("span", { class: "badge", style: "margin-left:6px", text: "baseline" }) : null]),
-        el("td", { text: (v.commit_date || "").slice(0, 10) }),
-        el("td", { text: (v.subject || "").length > 70 ? v.subject.slice(0, 69) + "…" : v.subject || "", title: v.subject || "" }),
-        el("td", { class: "num", text: String(v.results.filter((r) => r.k.startsWith(pre + "|")).length) }),
-        el("td", { class: "num" }, [v === base ? "–" : overall[v.id].g ? ratioBadge(overall[v.id].g) : "–"]),
+        el("td", { class: "num", text: rank >= 0 ? String(rank + 1) : "" }),
+        el("td", { title: v.subject || "" }, [el("b", { text: v.name }), el("span", { class: "mono", text: ` ${v.commit.slice(0, 7)}${v.dirty ? "+dirty" : ""}` }),
+          el("div", { class: "meta", text: (v.subject || "").length > 60 ? v.subject.slice(0, 59) + "…" : v.subject || "" })]),
+        ...cells("p"), ...cells("i"),
         el("td", {}, [el("span", { class: "mono", text: runLabel(runOf(v)) }), v.deprecated ? el("span", { class: "badge", style: "margin-left:6px", title: v.deprecated, text: "deprecated" }) : null]),
       ]));
-    }
-    vt.appendChild(vtb);
-    box.appendChild(el("div", { class: "table-wrap" }, [vt]));
-    const others = shown.filter((v) => v !== base);
-    if (!others.length) {
-      box.appendChild(el("p", { class: "lead", text: inSuite.length < 2 ? `Only one version has ${pres ? "PreservedForms" : "MatrixIntertwiners"} results so far; the next ./run.py of another version adds a second.` : "Tick at least one version besides the baseline." }));
+    });
+    t.appendChild(tb);
+    box.appendChild(el("div", { class: "table-wrap" }, [t]));
+    if (!R || R.stats.length < 2) {
+      box.appendChild(el("p", { class: "lead", text: `Tick at least two versions with ${pres ? "PreservedForms" : "MatrixIntertwiners"} results.` }));
       return;
     }
+    if (!R.timed) box.appendChild(el("p", { class: "lead", text: "The ticked versions have no finished common cases; untick a version to widen the common set." }));
 
-    // ---- overall
-    box.appendChild(el("h2", { text: `Against the baseline (${vName(base)})` }));
-    const grid = el("div", { class: "grid cols-2" });
+    // ---- at a glance: speed-up per version, and over time
+    const grid = el("div", { class: "grid cols-2", style: "margin-top:14px" });
     box.appendChild(grid);
-    const card = (title, note) => { const ch = el("div", { class: "chart" }); grid.appendChild(el("div", { class: "card" }, [el("h3", { text: title }), note ? el("p", { class: "note", text: note }) : null, ch])); return ch; };
-    Charts.ratioBars(card("All cases", "Geometric mean of baseline time / version time over the cases both versions have. Click a bar for the details below."), {
-      items: others.map((v) => ({ label: vShort(v), value: overall[v.id].g, note: `${overall[v.id].n} cases`, onClick: () => { cv.detail = v.id; renderCompare(); } })),
-      goodLabel: "faster than baseline →", badLabel: "← slower", colorGood: css("--div-b4"), colorBad: css("--div-r4"), left: 150,
+    const card = (title, note, parent) => { const ch = el("div", { class: "chart" }); (parent || grid).appendChild(el("div", { class: "card" }, [el("h3", { text: title }), note ? el("p", { class: "note", text: note }) : null, ch])); return ch; };
+    // create both cards before drawing: .grid.cols-2 is auto-fit, so a lone card spans the full width
+    const barBox = card(`${pres ? "PreservedForms" : "MatrixIntertwiners"}: speed-up against ${R.refName}`, `Best first. Geometric mean over ${R.timed} common cases. `);
+    const timeBox = card("Over time", `Speed-up of each version in the order of the runs against the baseline ${R.base ? vShort(R.base) : ""} (solid; for MatrixIntertwiners master's MeatAxe), and against master / the MeatAxe of the version's own run (dashed).`);
+    Charts.ratioBars(barBox, {
+      items: rankStats.filter((s) => s.v !== R.base).map((s) => ({ label: vShort(s.v) + (s.reused ? " *" : ""), value: s.g, note: `${s.ratios.length} cases${s.reused ? "; MeatAxe reused from an earlier run" : ""}` })),
+      goodLabel: R.mtx ? "faster than the MeatAxe →" : "faster than baseline →", badLabel: "← slower", colorGood: css("--div-b4"), colorBad: css("--div-r4"), left: 215,
     });
-    // phases: summed time per phase over the cases both have, baseline / version
-    const keys = pres ? uniq([...BRANCH_PH, ...MASTER_PH]) : INT_PH;
-    const phaseTot = (A, B) => {
-      const xs = pairItems(A, B, pre).filter((x) => x.ok && x.a.ph && x.b.ph);
-      const tot = (side) => {
-        const o = {}; let all = 0;
-        for (const k of keys) o[k] = 0;
-        for (const x of xs) {
-          const ph = phUs(x[side].ph);
-          for (const k of keys) if (k !== "other") o[k] += PH[k].f(ph) / 1e6;
-          all += x[side].rt / 1e3;
-        }
-        o.other = Math.max(0, all - sum(keys.filter((k) => k !== "other").map((k) => o[k])));
-        o.all = all;
-        return o;
-      };
-      return { a: tot("a"), b: tot("b"), n: xs.length };
+    // over time: one point per version in the order the runs happened, both suites
+    const chrono = shown;
+    const series = SUITES.map(([p2, nm], j) => ({ name: nm, color: css(j ? "--series-2" : "--series-1"),
+      points: chrono.map((v, i) => { const s = statOf(p2, v); return s && s.g ? { x: i, y: s.g, hollow: !!s.reused } : null; }).filter(Boolean) }));
+    series[0].name = "PreservedForms vs baseline"; series[1].name = "MatrixIntertwiners vs baseline";
+    const refSeries = SUITES.map(([p2], j) => ({ name: p2 === "p" ? "PreservedForms vs master, own run" : "MatrixIntertwiners vs MeatAxe, own run", color: css(j ? "--series-2" : "--series-1"), dash: true,
+      points: chrono.map((v, i) => { const s = statOf(p2, v); return s && s.refG ? { x: i, y: s.refG } : null; }).filter(Boolean) }));
+    Charts.lines(timeBox, {
+      ylog: true, xTitle: "version (oldest run first)", yTitle: "speed-up", series: [...series, ...refSeries], xValues: chrono.map((_, i) => i),
+      xFormat: (i) => (chrono[i] ? (chrono[i].role === "master" ? "master" : chrono[i].commit.slice(0, 7)) : ""), tipTitle: (i) => (chrono[i] ? vName(chrono[i]) : ""),
+      tipFormat: fmtRatio, yFormat: fmtRatio, refY: 1, refLabel: "1×",
+    });
+
+    // ---- progression of both suites, by the dimensions picked at the top ("Progression by")
+    // the choice sits right above the charts and only affects them: one or two of family / n / q,
+    // a third click replaces the older choice
+    if (!cv.dims || !cv.dims.length) cv.dims = ["family"];
+    const pickDim = (d) => {
+      const cur = cv.dims.filter((x) => x !== d);
+      if (cur.length === cv.dims.length) { cur.push(d); while (cur.length > 2) cur.shift(); }
+      cv.dims = cur.length ? cur : [d];
+      renderCompare();
     };
-    const pts = {};
-    for (const v of others) pts[v.id] = phaseTot(base, v);
-    const usedKeys = keys.filter((k) => others.some((v) => pts[v.id].a[k] > 0.05 || pts[v.id].b[k] > 0.05));
-    Charts.heatmap(card("Per phase", "Summed time of each step over the cases both versions have, baseline / version. Grey: the step does not exist in one of the two versions (e.g. master against the new code)."), {
-      rows: others.map((v) => ({ key: v.id, label: vShort(v) })), cols: usedKeys.map((k) => ({ key: k, label: SHORT[k] || k })), left: 150, cellH: 24, maxCellW: 80,
-      cell: (r, c) => {
-        const P = pts[r.key], a = P.a[c.key], b = P.b[c.key];
-        const tip = { title: `${PH[c.key].label}: ${vName(byId(r.key))}`, rows: [{ label: "baseline", value: fmtMs(a) + ` (${(100 * a / (P.a.all || 1)).toFixed(0)}%)` }, { label: "this version", value: fmtMs(b) + ` (${(100 * b / (P.b.all || 1)).toFixed(0)}%)` }, { label: "cases", value: String(P.n) }], note: [PH[c.key].help || ""] };
-        if (!(a > 0.05) || !(b > 0.05)) return { fill: css("--mid"), text: "–", textColor: css("--text-secondary"), tooltip: tip };
-        const g = a / b, fill = divColor(g);
-        return { fill, text: fmtRatio(g), textColor: inkOn(fill), tooltip: tip, onClick: () => { cv.detail = r.key; renderCompare(); } };
-      },
-    });
-    const lg = el("div", { style: "margin-top:8px" });
-    box.appendChild(lg);
-    divLegend(lg, "faster than baseline", "slower than baseline");
+    box.appendChild(el("h2", { text: "Progression" }));
+    box.appendChild(el("div", { class: "filters" }, [el("label", { title: "Pick one, or two for a chart per value of the first with one line per value of the second" }, ["Charts by ",
+      el("span", { class: "seg" }, DIM_ORDER.map((d) => el("button", { type: "button", class: cv.dims.includes(d) ? "active" : "", text: d, onclick: () => pickDim(d) }))),
+      el("span", { class: "note", style: "margin-left:8px", text: "one or two" })])]));
+    for (const [p2, nm] of SUITES) if (M[p2] && M[p2].stats.length >= 2) progressionSection(box, M[p2], p2, nm, cv.dims, cv);
 
-    // ---- breakdown by family / n / q
-    const dims = { family: ["family", (x) => (x.isNamed ? "named" : x.fam)], n: ["n", (x) => (x.isNamed ? null : x.pn)], q: ["q", (x) => (x.isNamed ? null : x.pq)] };
-    const [dimName, dimOf] = dims[cv.dim] || dims.family;
-    const seg = el("span", { class: "seg" }, Object.keys(dims).map((d) => el("button", { type: "button", class: d === cv.dim ? "active" : "", text: d === "family" ? (pres ? "group family" : "input case") : d, onclick: () => { cv.dim = d; renderCompare(); } })));
-    box.appendChild(el("h2", {}, ["By ", seg]));
-    box.appendChild(el("p", { class: "lead", text: "Each cell: geometric mean of baseline time / version time over the cases of that column both versions have. Hover for the number of cases and the noise reference, click to open the details." }));
-    const perV = {};
-    for (const v of others) perV[v.id] = pairItems(base, v, pre).filter((x) => dimOf(x) != null);
-    const colKeys = uniq(others.flatMap((v) => perV[v.id].map(dimOf)));
-    if (cv.dim === "family") colKeys.sort((a, b) => (pres ? FAMS : CASES).indexOf(a) - (pres ? FAMS : CASES).indexOf(b)); else colKeys.sort(byNum);
-    const hmBox = el("div", { class: "card" }, [el("div", { class: "chart" })]);
-    box.appendChild(hmBox);
-    Charts.heatmap(hmBox.firstChild, {
-      rows: others.map((v) => ({ key: v.id, label: vShort(v) })), cols: colKeys.map((c) => ({ key: c, label: String(c) })), left: 150, cellH: 26, xTitle: dimName,
-      cell: (r, c) => {
-        const xs = perV[r.key].filter((x) => dimOf(x) === c);
-        if (!xs.length) return null;
-        const ok = xs.filter((x) => x.ok), g = geomean(ok.map((x) => x.change));
-        const refs = ok.filter((x) => x.ref), gr = geomean(refs.map((x) => x.ref));
-        const diff = xs.filter((x) => x.resultChanged || x.badB).length;
-        const tip = { title: `${vName(byId(r.key))}, ${dimName} = ${c}`, rows: [
-          { label: "change (geo. mean)", value: fmtRatio(g) },
-          { label: "cases", value: `${ok.length} of ${xs.length}` },
-          { label: "noise reference", value: gr ? fmtRatio(gr) + ` (${pres ? "master" : "MeatAxe"}, ${refs.length} cases)` : "–" },
-          { label: "slower / faster > 1.25×", value: `${ok.filter((x) => corrOf(x) < 1 / REG).length} / ${ok.filter((x) => corrOf(x) > REG).length}` },
-        ], note: [].concat(diff ? [`${diff} case(s) with a different result`] : [], gr ? ["Noise reference: the same change for code that did not change, measured in the same runs. Far from 1× means the runs differ in speed, not the code."] : []) };
-        const onClick = () => { cv.detail = r.key; renderCompare(); };
-        if (g == null) return { hatch: true, text: xs.some((x) => x.to) ? "T/O" : "–", tooltip: tip, onClick };
-        const fill = divColor(g);
-        return { fill, text: fmtRatio(g), textColor: inkOn(fill), tooltip: tip, onClick, outline: diff > 0, outlineColor: css("--critical") };
-      },
-    });
-    const lg2 = el("div", { style: "margin-top:8px" });
-    box.appendChild(lg2);
-    divLegend(lg2, "faster than baseline", "slower than baseline");
-
-    // ---- results that differ from the baseline
-    const diffs = others.flatMap((v) => perV[v.id].length ? pairItems(base, v, pre).filter((x) => x.resultChanged || x.badB).map((x) => ({ v, x })) : []);
-    const fb = el("div", { class: "grid cols-2", style: "margin-top:14px" });
-    box.appendChild(fb);
-    findingCard(fb, { title: "Different results than the baseline", count: diffs.length,
-      why: pres ? "Number of forms differs from the baseline, or a form failed the check. Between master and the new code this is expected for reducible groups (master finds nothing); between two versions of the new code it is a bug or a randomised result." : "Dimension of the intertwiner space differs from the baseline, or the check against the MeatAxe failed.",
-      items: diffs.map(({ v, x }) => ({ title: `${x.label}`, meta: `${vName(v)}: ${pres ? "forms" : "dim"} ${x.a.f} → ${x.b.f}${x.badB ? " · CHECK FAILED" : ""}`, value: "", onClick: () => (x.isNamed ? explore("preserved", x.fam) : explore(pres ? "preserved" : "intertwiners", x.fam, x.pn, x.pq)) })),
-      emptyText: "All shown versions return the same results as the baseline.", emptyGood: true, max: 12 });
-
-    // ---- detail: baseline against one version
-    if (det) renderCompareDetail(box, base, det, pres, pre);
-  }
-
-  function renderCompareDetail(box, A, B, pres, pre) {
-    const refName = pres ? "master" : "MeatAxe";
-    box.appendChild(el("h2", { text: `Details: ${vName(A)} → ${vName(B)}` }));
-    box.appendChild(el("p", { class: "lead", text: "Pick the version with \"Details for\" above, or click a bar or cell. Corrected = change divided by the noise reference of the same case (only when both were measured in different runs that also measured the reference)." }));
-    const items = pairItems(A, B, pre);
-    if (!items.length) { box.appendChild(el("p", { class: "lead", text: "These two versions have no cases in common for this suite." })); return; }
-    const timed = items.filter((x) => x.ok);
-    const gC = geomean(timed.map((x) => x.change));
-    const refs = timed.filter((x) => x.ref), gR = geomean(refs.map((x) => x.ref));
-    const regs = timed.filter((x) => corrOf(x) < 1 / REG).sort((a, b) => corrOf(a) - corrOf(b));
-    const imps = timed.filter((x) => corrOf(x) > REG).sort((a, b) => corrOf(b) - corrOf(a));
-    const changed = items.filter((x) => x.resultChanged || x.badB);
-    const toNew = items.filter((x) => x.toB && !x.toA), toGone = items.filter((x) => x.toA && !x.toB);
-    const k = el("div", { class: "grid kpis" });
-    box.appendChild(k);
-    k.appendChild(kpi("Cases in both", String(items.length), `${timed.length} take ≥ ${MIN_MS} ms and finished in both; only these enter the averages`));
-    k.appendChild(kpi("Change", gC ? fmtRatio(gC) : "–", "geometric mean of baseline time / version time"));
-    k.appendChild(kpi(`Noise reference (${refName})`, gR ? fmtRatio(gR) : "–", refs.length ? `the same ratio for ${refName}, ${refs.length} cases` : `no ${refName} measurements from the runs of both versions`));
-    k.appendChild(kpi("Regressions / improvements", `${regs.length} / ${imps.length}`, `cases more than ${REG}× slower / faster (corrected where possible)`, regs.length ? ["warn", `${regs.length} slower`] : ["good", "no regressions"]));
-    k.appendChild(kpi("Different results", String(changed.length), pres ? "number of forms changed, or a form failed the check" : "intertwiner dimension changed, or the check failed", changed.length ? ["bad", "check these"] : ["good", "same results"]));
-
-    const groups = uniq(items.map((x) => (x.isNamed ? "named" : x.fam)));
-    const rows = groups.map((g) => {
-      const xs = items.filter((x) => (x.isNamed ? "named" : x.fam) === g), t = xs.filter((x) => x.ok);
-      return { key: g, xs, n: xs.length, nt: t.length, g: geomean(t.map((x) => x.change)), r: geomean(t.filter((x) => x.ref).map((x) => x.ref)),
-        reg: t.filter((x) => corrOf(x) < 1 / REG).length, imp: t.filter((x) => corrOf(x) > REG).length, diff: xs.filter((x) => x.resultChanged || x.badB).length,
-        to: `${xs.filter((x) => x.toA).length} → ${xs.filter((x) => x.toB).length}` };
-    });
-    const tw = el("div", { class: "table-wrap", style: "margin-top:14px" });
-    tw.dataset.key = "cmp-table";
-    box.appendChild(tw);
-    summaryTable(tw, [
-      { label: pres ? "family" : "case", get: (r) => r.key },
-      { label: "change", num: true, get: (r) => ratioBadge(r.g), title: "Geometric mean of baseline time / version time." },
-      { label: `${refName} change`, num: true, get: (r) => fmtRatio(r.r), title: "The same ratio for the reference code, measured in the same runs: noise." },
-      { label: "cases", num: true, get: (r) => `${r.nt} of ${r.n}`, title: "Timed cases (≥ 5 ms, no timeout) of all common cases." },
-      { label: "faster / slower", num: true, get: (r) => (r.reg ? statusBadge("warn", `${r.imp} / ${r.reg}`) : `${r.imp} / ${r.reg}`), title: `Cases more than ${REG}× faster / slower (corrected where possible).` },
-      { label: "different results", num: true, get: (r) => (r.diff ? statusBadge("bad", String(r.diff)) : "0"), title: "Cases whose result (forms / dimension) differs." },
-      { label: "timeouts", num: true, get: (r) => r.to, title: "Timeouts in the baseline → in this version." },
-    ], rows, (panel, r) => {
-      const ul = el("ul", { class: "highlight-list" });
-      for (const x of [...r.xs].sort((a, b) => (corrOf(a) || 1) - (corrOf(b) || 1))) {
-        ul.appendChild(el("li", { tabindex: 0, onclick: () => (x.isNamed ? explore("preserved", x.fam) : explore(pres ? "preserved" : "intertwiners", x.fam, x.pn, x.pq)) }, [
-          el("div", {}, [el("div", { text: x.label }), el("div", { class: "meta", text: `${fmtMs(x.ta)} → ${fmtMs(x.tb)}${x.ref ? ` · ${refName} ${fmtRatio(x.ref)}` : ""}${x.resultChanged ? ` · result ${x.a.f} → ${x.b.f}` : ""}${x.to ? " · timeout" : ""}` })]),
-          el("div", { class: "pill-ratio", text: x.ok ? fasterText(corrOf(x)) : "" }),
-        ]));
+    // ---- where the time goes, per version (absolute, so a shrinking step shows)
+    box.appendChild(el("h2", { text: "Where the time goes" }));
+    const keys = pres ? uniq([...BRANCH_PH, ...MASTER_PH]) : INT_PH;
+    const tg = el("div", { class: "grid cols-2" });
+    box.appendChild(tg);
+    const phCats = R.vs.map((v, i) => {
+      const o = {}; let all = 0;
+      for (const k of keys) o[k] = 0;
+      for (const c of R.cases) {
+        const r = c.recs[i];
+        if (!c.timed || !r.ph) continue;
+        const ph = phUs(r.ph);
+        for (const k of keys) if (k !== "other") o[k] += PH[k].f(ph) / 1e6;
+        all += r.rt / 1e3;
       }
-      panel.appendChild(ul);
+      o.other = Math.max(0, all - sum(keys.filter((k) => k !== "other").map((k) => o[k])));
+      return { key: v.id, label: vShort(v), ph: o, all };
     });
+    const totBox = card("Total time per step", `Summed over the ${R.timed} common cases, in the order of the runs. Hover a bar for the numbers.`, tg);
+    const shareBox = card("Share per step", "The same, as shares of each version's total.", tg);
+    Charts.stack(totBox, {
+      categories: phCats, segments: segs(keys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 215 });
+    Charts.stack(shareBox, {
+      categories: phCats, segments: segs(keys), value: (c, s) => (c.all ? (c.ph[s.key] || 0) / c.all : 0), percent: true, format: (v) => (100 * v).toFixed(1) + "%", left: 215 });
+
+    // ---- timeouts: counted for the code that ran out of time
     const fb = el("div", { class: "grid cols-2", style: "margin-top:14px" });
     box.appendChild(fb);
-    const go2 = (x) => () => (x.isNamed ? explore("preserved", x.fam) : explore(pres ? "preserved" : "intertwiners", x.fam, x.pn, x.pq));
-    const line = (x) => ({ title: x.label, meta: `${fmtMs(x.ta)} → ${fmtMs(x.tb)}${x.ref ? ` · ${refName} ${fmtRatio(x.ref)}` : ""}`, value: fasterText(corrOf(x)), onClick: go2(x) });
-    findingCard(fb, { title: "Largest regressions", count: regs.length, why: `Cases more than ${REG}× slower than the baseline. Click to open the case in the explorer (which shows the current dashboard run).`, items: regs.map(line), emptyText: "No case got slower.", emptyGood: true });
-    findingCard(fb, { title: "Largest improvements", count: imps.length, why: `Cases more than ${REG}× faster than the baseline.`, items: imps.map(line), emptyText: "No case got clearly faster." });
-    findingCard(fb, { title: "Timeouts gained or lost", count: toNew.length + toGone.length, why: "Cases that timed out for only one of the two versions. Check the timeouts of the runs before reading too much into it.",
-      items: toNew.map((x) => ({ title: x.label, meta: `baseline ${fmtMs(x.ta)}, now timeout`, value: "new", onClick: go2(x) })).concat(toGone.map((x) => ({ title: x.label, meta: `timeout before, now ${fmtMs(x.tb)}`, value: "fixed", onClick: go2(x) }))),
-      emptyText: "The same cases time out in both.", emptyGood: true });
+    const openCase = (c) => () => (c.isNamed ? explore("preserved", "named:" + c.pn) : explore(pres ? "preserved" : "intertwiners", c.fam, c.pn, c.pq));
+    const DIMF = { family: (c) => c.fam, n: (c) => (c.isNamed ? null : c.pn), q: (c) => (c.isNamed ? null : c.pq) };
+    const tf = cv.toFilter && cv.toFilter.pre === pre ? cv.toFilter : null;
+    const tos = R.cases.filter((c) => c.recs.some((r) => r.to) && (!tf || DIMF[tf.dim](c) === tf.value));
+    const codeName = (v) => (v.role === "master" && !pres ? `${vShort(v)} (MeatAxe)` : vShort(v));
+    const toCard = findingCard(fb, { title: `${pres ? "PreservedForms" : "MatrixIntertwiners"} timeouts${tf ? ": " + tf.label : ""}`, count: tos.length, max: tf ? 100 : 12,
+      why: `Common cases${tf ? " of " + tf.label : ""} where the code of a ticked version ran out of time or crashed. A timeout counts for the code that was running: a case that stopped inside the MeatAxe counts for master (the MeatAxe), not for the new code.`,
+      items: tos.map((c) => {
+        const out = R.vs.filter((v, i) => c.recs[i].to), fine = R.vs.map((v, i) => [v, c.recs[i]]).filter(([, r]) => !r.to && r.t);
+        return { title: c.label, meta: `timed out: ${out.map(codeName).join(", ")}${fine.length ? " · finished: " + fine.map(([v, r]) => `${codeName(v)} ${fmtMs(r.t)}`).join(", ") : ""}`,
+          value: `${out.length} of ${R.vs.length}`, onClick: openCase(c) };
+      }),
+      emptyText: "No ticked version timed out on a common case.", emptyGood: true });
+    toCard.id = "cmp-timeouts";
+    if (tf) toCard.appendChild(el("button", { type: "button", class: "theme-toggle", style: "margin-top:8px", text: "Show all timeouts", onclick: () => { cv.toFilter = null; renderCompare(); } }));
+
+    // ---- results that differ between versions: rarely interesting, folded away at the bottom
+    const diffs = R.cases.filter((c) => new Set(c.recs.filter((r) => !r.to).map((r) => r.f)).size > 1 || c.recs.some((r) => r.bad));
+    const fold = el("details", { class: "fold", style: "margin-top:18px" }, [el("summary", { text: `Results that differ between versions (${diffs.length})` })]);
+    box.appendChild(fold);
+    const fd = el("div", { class: "grid cols-2" });
+    fold.appendChild(fd);
+    findingCard(fd, { title: "Results that differ between versions", count: diffs.length,
+      why: pres ? "Common cases where the ticked versions return different numbers of forms, or a form failed the check. Between master and the new code this is expected for reducible groups (master finds nothing); between versions of the new code it is a bug or a randomised result." : "Common cases where the intertwiner dimension differs between the ticked versions, or the check against the MeatAxe failed.",
+      items: diffs.map((c) => ({ title: c.label, meta: R.vs.map((v, i) => `${vShort(v)}: ${c.recs[i].to ? "timeout" : c.recs[i].f}${c.recs[i].bad ? " (CHECK FAILED)" : ""}`).join(" · "), value: "", onClick: openCase(c) })),
+      emptyText: "All ticked versions return the same results.", emptyGood: true, max: 50 });
+
   }
 
   const renderers = { overview: renderOverview, pres: renderPresOverview, int: renderIntOverview, explore: renderExplorer, cases: renderCases, table: renderTable, compare: renderCompare, method: renderMethod };
+  // re-rendering clears the tab first; the page gets shorter for a moment and the browser would clamp the
+  // scroll position, so every render restores it (go() scrolls to the top afterwards on a tab switch)
+  const keepScroll = (fn) => function () {
+    const y = window.scrollY || 0;
+    const r = fn.apply(this, arguments);
+    if (window.scrollY !== y) window.scrollTo(0, y);
+    return r;
+  };
+  renderCompare = keepScroll(renderCompare); renderPresOverview = keepScroll(renderPresOverview); renderIntOverview = keepScroll(renderIntOverview);
+  renderExplorer = keepScroll(renderExplorer); renderTable = keepScroll(renderTable); renderOverview = keepScroll(renderOverview);
+  for (const k in renderers) renderers[k] = keepScroll(renderers[k]);
   // browser history: every tab switch and every case opened in the explorer is one entry, so the
   // back button returns to the previous tab or case. While restoring an entry nothing is pushed.
   let restoring = false, firstNav = true;
@@ -2137,8 +2397,8 @@
       });
     }
     segInit("cmp-suite", "cmpSuite", () => renderCompare());
+
     $("cmp-base").addEventListener("change", (e) => { if (state.cv) { state.cv.base = e.target.value; renderCompare(); } });
-    $("cmp-detail").addEventListener("change", (e) => { if (state.cv) { state.cv.detail = e.target.value; renderCompare(); } });
     segInit("t-suite", "tSuite", () => { state.tSort = null; renderTable(); });
     $("t-filter").addEventListener("input", (e) => { state.tFilter = e.target.value; renderTable(); });
     $("t-csv").addEventListener("click", downloadCsv);

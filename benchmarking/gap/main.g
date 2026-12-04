@@ -35,6 +35,8 @@ BenchProgressFile := function(case)
 end;
 BenchProgress := function(case, what, k)
   PrintTo(BenchProgressFile(case), what, " ", k, "\n");
+  BENCH_SNAP.rep := k;
+  BENCH_SNAP.what := what;
 end;
 if BENCH_TST <> fail then
   Read(BENCH_TST);
@@ -58,9 +60,13 @@ BenchTimed := function(f)
   GASMAN("collect");
   BenchResetRun();
   t := BenchNow();
+  BENCH_SNAP.start := t; BENCH_SNAP.last := t - BENCH_SNAP.every; BENCH_SNAP.on := true;   # first call: snapshot at once
   res := f();
+  BENCH_SNAP.on := false;
   r := rec(total_ns := BenchNow() - t, phases := BENCH.t, counts := BENCH.c,
            solves := BENCH.solves, scalars := BENCH.scalars);
+  # a finished repetition: kept by run.py even if a later one times out
+  BenchEmit("REP", rec(rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, total_ns := r.total_ns));
   return [r, res];
 end;
 
@@ -121,9 +127,25 @@ BenchSpanEqual := function(X, Y)
 end;
 
 # every X in Xs satisfies As[i] * X = X * Bs[i]; and (when cheap enough) the Xs are independent
+# Every X in Xs satisfies A_i X = X B_i. Large bases: checked on 3 random linear combinations
+# (a basis element that does not intertwine makes a random combination fail, except with
+# probability 1/q per test), because checking each of up to n matrices of size n x n costs
+# 2n matrix products and can take longer than MatrixIntertwiners itself (n = 256 over GF(1024)).
 BenchIntertwinesAll := function(Xs, As, Bs)
-  local X, i;
-  for X in Xs do
+  local X, i, F, t, c;
+  if Length(Xs) = 0 then return true; fi;
+  if Length(Xs) <= 8 then
+    for X in Xs do
+      for i in [1..Length(As)] do
+        if As[i] * X <> X * Bs[i] then return false; fi;
+      od;
+    od;
+    return true;
+  fi;
+  F := DefaultFieldOfMatrix(Xs[1]);
+  for t in [1..3] do
+    X := ZeroMutable(Xs[1]);
+    for c in Xs do X := X + Random(F) * c; od;
     for i in [1..Length(As)] do
       if As[i] * X <> X * Bs[i] then return false; fi;
     od;
@@ -158,6 +180,8 @@ BenchRunIntertwinersOnly := function(case)
     out.self_check_kind := "intertwines + independent";
   else
     out.self_check_kind := "intertwines";
+  fi;
+  if Length(mine) > 8 then out.self_check_kind := Concatenation(out.self_check_kind, " (3 random combinations)");
   fi;
   return out;
 end;
