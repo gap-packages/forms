@@ -240,9 +240,14 @@ def partial_fields(partial, partial_t, reps, now):
     up to then). The time since that snapshot is booked to the phase that was running then."""
     out = {}
     if reps:
-        out["reps_done"] = reps
+        out["reps_done"] = [{k: r.get(k) for k in ("rep", "what", "total_ns")} for r in reps]
+        # the last finished repetition of the code under test (not of the MeatAxe reference), with its
+        # phases and solves (runs from 4 Dec 2026 on): shown when the case has no complete record
+        full = [r for r in reps if r.get("what") != "MeatAxe" and "phases" in r]
+        if full:
+            out["rep_run"] = {k: full[-1].get(k) for k in ("rep", "what", "total_ns", "phases", "counts", "solves", "scalars")}
     if partial and not any(r.get("rep") == partial.get("rep") and r.get("what") == partial.get("what") for r in reps):
-        run = {k: partial.get(k) for k in ("phases", "counts", "solves", "scalars", "rep", "what", "running")}
+        run = {k: partial.get(k) for k in ("phases", "counts", "solves", "scalars", "rep", "what", "running", "self_time")}
         run["phases"] = dict(run.get("phases") or {})
         extra = int((now - partial_t) * 1e9) if partial_t else 0
         running = partial.get("running") or []

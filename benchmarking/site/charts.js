@@ -394,10 +394,13 @@ const Charts = (() => {
         }
         attachTooltip(g, () => ({
           title: c.label + " · " + o.s.label,
+          // percent charts: the value is a share; spec.timeOf gives the time behind it (if known)
           rows: [
-            { label: "time", value: (spec.format || fmtNum)(o.v), color: o.s.color },
-            { label: "share", value: (100 * o.v / (tot || 1)).toFixed(1) + "%" },
-          ],
+            spec.percent ? (spec.timeOf ? (isFinite(spec.timeOf(c, o.s)) ? { label: "time", value: (spec.format || fmtNum)(spec.timeOf(c, o.s)), color: o.s.color } : null)
+              : { label: spec.valueLabel || "value", value: (spec.format || fmtNum)(o.v), color: o.s.color })
+              : { label: "time", value: (spec.format || fmtNum)(o.v), color: o.s.color },
+            { label: "share", value: (100 * o.v / (tot || 1)).toFixed(1) + "%", color: spec.percent ? o.s.color : undefined },
+          ].filter(Boolean),
           note: [].concat(c.note || [], o.s.help ? [o.s.help] : []),
         }));
         if (c.onClick) g.addEventListener("click", c.onClick);

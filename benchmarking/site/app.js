@@ -53,7 +53,7 @@
   };
 
   // ------------------------------------------------------------------ helpers
-  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[(s.length - 1) >> 1]; };
+  const median = (a) => { if (!a.length) return undefined; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
   const geomean = (a) => a.length ? Math.exp(a.reduce((s, v) => s + Math.log(v), 0) / a.length) : null;
   const sum = (a) => a.reduce((s, v) => s + v, 0);
   const uniq = (a) => [...new Set(a)];
@@ -173,6 +173,36 @@
   }
   const segs = (keys) => keys.map((k) => ({ key: k, label: PH[k].label, color: css(PH[k].color), help: PH[k].help }));
 
+  // Frobenius block sizes [[size, count], ...] (largest first) as "33 + 31×1"; runs before 4 Dec 2026 have no sizes
+  const sizesText = (sz) => (sz && sz.length ? sz.map(([d, c]) => (c === 1 ? String(d) : `${c}×${d}`)).join(" + ") : "");
+  const blocksOf = (n, sz) => (n == null ? "?" : n + (sz && sz.length && !(n === 1) ? ` (${sizesText(sz)})` : ""));
+  // degrees of the candidates' minimal polynomials (n = the candidate is cyclic)
+  function candText(s) {
+    const d = s.cand_degs || [];
+    if (!d.length) return "";
+    const cnt = {};
+    for (const x of d) cnt[x] = (cnt[x] || 0) + 1;
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([deg, c]) => `${deg} (${c}×)`).join(", ");
+    return `minimal polynomials of the ${d.length} candidates: degree ≤ ${Math.max(...d)} of n = ${s.cand_n || s.n}; most often ${top}`;
+  }
+  // the element a computation used, or for a computation stopped during the search the best one so far
+  function elementText(s) {
+    if (s.gcd_exit) return "gcd test: no intertwiner exists";
+    const tried = s.candidates || (s.cand_degs || []).length;
+    if (s.g_blocks == null) {
+      // still searching when the snapshot was taken (s.minpolys: the run's count, for snapshots without cand_degs)
+      const best = s.g_sizes ? `best element so far: g has ${blocksOf(s.best_g_blocks, s.g_sizes)} blocks, h has ${blocksOf(s.best_h_blocks, s.h_sizes)}`
+        : s.cand_degs ? "no element accepted yet" : "the best element so far was not recorded in runs before 4 Dec 2026";
+      const n = s.cand_degs ? `${tried} minimal polynomials of candidates computed` : s.minpolys ? `${s.minpolys} minimal polynomials computed` : "";
+      return `search still running when stopped${n ? ", " + n : ""}: ${best}`;
+    }
+    if (s.cyclic) return `cyclic element found after ${tried} candidates`;
+    return `no cyclic element: g has ${blocksOf(s.g_blocks, s.g_sizes)} blocks, h has ${blocksOf(s.h_blocks, s.h_sizes)}, after ${tried} candidates`;
+  }
+  // how a computation ended; unfinished: the last computation of a stopped repetition
+  const finishText = (s, unfinished) => (!unfinished || s.gcd_exit ? exitReason(s)
+    : s.g_blocks == null ? "did not finish (stopped during the element search)"
+    : `did not finish (stopped after ${(s.kernel || []).length} kernel computations${(s.kernel || []).length ? ", kernel dimension " + s.kernel[s.kernel.length - 1] : ""})`);
   function exitReason(s) {
     if (s.gcd_exit) return "gcd test: none exist";
     if (s.path === "single generator") return "one-generator formula";
@@ -208,7 +238,36 @@
     return out;
   }
   // a run's record, or for a case that was stopped the phases recorded until then
-  const runOrPartial = (r) => (r ? r.run || r.partial_run || null : null);
+  const runOrPartial = (r) => (r ? r.run || r.rep_run || r.partial_run || null : null);
+  // phase bars of a record: its run, or for a stopped case the last finished repetition (rep_run, runs from
+  // 4 Dec 2026 on) and the repetition that was stopped (partial_run)
+  function runBars(r, name, keys) {
+    if (!r) return [];
+    if (r.run) return [{ key: name, label: name, ph: phaseMs(r.run, keys) }];
+    const out = [];
+    if (r.rep_run) out.push({ key: name + "-rep", label: `${name} (rep. ${r.rep_run.rep}, finished)`, ph: phaseMs(r.rep_run, keys) });
+    if (r.partial_run) out.push({ key: name + "-part", label: `${name} (rep. ${r.partial_run.rep}, until stopped)`, ph: phaseMs(r.partial_run, keys) });
+    return out;
+  }
+  // the steps to show for a record: a finished run's, else those of the last finished repetition, else what
+  // the stopped repetition recorded; with a note saying which
+  function stepsOf(r, name) {
+    if (!r) return { solves: [], note: "" };
+    if (r.run) return { solves: r.run.solves || [], note: "" };
+    // the computation that was running: in snapshots without cand_degs (before 4 Dec 2026) the number of
+    // minimal polynomials since the earlier computations is the only trace of its search
+    const stoppedSolves = (pr) => {
+      const sv = pr.solves || [];
+      return sv.map((x, i) => (i === sv.length - 1 && x.g_blocks == null && !x.cand_degs && pr.counts && pr.counts.minpoly
+        ? Object.assign({}, x, { minpolys: pr.counts.minpoly - sum(sv.slice(0, -1).map((y) => y.candidates || 0)) }) : x));
+    };
+    const pr = r.partial_run;
+    const old = pr && !pr.self_time && (pr.running || []).length > 1
+      ? " Its phase times are too large for the calls that were still running when it was stopped (counted once per enclosing call in runs before 4 Dec 2026)." : "";
+    if (r.rep_run) return { solves: r.rep_run.solves || [], stopped: false, note: `${name} finished repetition ${r.rep_run.rep} (${fmtMs(r.rep_run.total_ns / 1e6)}) and was stopped later${pr ? ` in repetition ${pr.rep}` : " (in the check after it)"}. The steps below are those of the finished repetition.${old}` };
+    if (pr) return { solves: stoppedSolves(pr), stopped: true, note: `${name} was stopped in repetition ${pr.rep}; the steps below are what it recorded until then: the element it worked with (or the best one so far, if it was still searching), the kernel sizes so far.${old}` };
+    return { solves: [], note: "" };
+  }
   function phaseName(key) {
     for (const k of [...BRANCH_PH, ...MASTER_PH]) if (k !== "other" && PH[k].f({ [key]: 1 }) > 0) return PH[k].label;
     return key.replace(/_/g, " ");
@@ -282,7 +341,7 @@
     }
     return out;
   }
-  let RES = [], PAIRS = [], FAMS = [], NAMED = [], GRID = [], INTS = [], CASES = [], DROPPED = 0;
+  let RES = [], PAIRS = [], FAMS = [], NAMED = [], GRID = [], INTS = [], CASES = [], DROPPED = 0, INT_UNMEASURED = [];
   function buildModel() {
     RES = recordsOfSelection();
     const presRaw = RES.filter((r) => r.mode === "preserved");
@@ -323,7 +382,13 @@
     const ikey = (r) => r.family + "|" + r.param_n + "|" + r.param_q;
     const oldInt = {};
     for (const r of intRaw) if (r.version === "master") oldInt[ikey(r)] = r;
-    INTS = intRaw.filter((r) => r.version !== "master" && (!INT_VS_OLD || oldInt[ikey(r)])).map((r) => {
+    // a run that also timed the MeatAxe never measured MatrixIntertwiners where the MeatAxe ran out of time first
+    // (timeout_in "MeatAxe", no times): when two versions of MatrixIntertwiners are compared, that is no timeout of
+    // either version, so such cases are left out (and counted)
+    const unmeasured = (r) => toCode(r) === "MeatAxe";
+    INT_UNMEASURED = INT_VS_OLD ? intRaw.filter((r) => r.version !== "master" && oldInt[ikey(r)] && (unmeasured(r) || unmeasured(oldInt[ikey(r)])))
+      .map((r) => ({ r, old: unmeasured(oldInt[ikey(r)]), cur: unmeasured(r) })) : [];
+    INTS = intRaw.filter((r) => r.version !== "master" && (!INT_VS_OLD || (oldInt[ikey(r)] && !unmeasured(r) && !unmeasured(oldInt[ikey(r)])))).map((r) => {
       const x = { r, case: r.family, pn: r.param_n, pq: r.param_q, n: r.n || r.param_n, q: r.q || r.param_q };
       x.timeout = !!(r.timeout || r.error);
       x.mine = msOf(r);
@@ -333,7 +398,8 @@
         x.reftimeout = !!(o.timeout || o.error);
       } else {
         x.mtx = r.mtx_ns ? median(r.mtx_ns) / 1e6 : null;
-        x.reftimeout = toCode(r) === "MeatAxe";
+        // also a MeatAxe result reused from an earlier run (mtx_from) in which it timed out
+        x.reftimeout = toCode(r) === "MeatAxe" || (!r.mtx_ns && !!r.mtx_timeout_s);
       }
       x.speedup = x.mine && x.mtx ? x.mtx / x.mine : null;
       x.ok = x.timeout || r.check == null ? null : (r.check && (r.mtx_dim == null || r.dim === r.mtx_dim));
@@ -368,6 +434,7 @@
         " against ", el("b", { text: `${META.master_ref || "master"} @ ${(META.master_commit || "").slice(0, 7)}` })]),
       el("span", { text: ` · GAP ${META.gap || "?"} · median of ${META.reps} runs (one run for cases over 20 s)` }),
       DROPPED ? el("span", { text: ` · PreservedForms: ${PAIRS.length} cases measured in both runs (${DROPPED} measured in only one are left out)` }) : null,
+      INT_UNMEASURED.length ? el("span", { text: ` · MatrixIntertwiners: ${INT_UNMEASURED.length} inputs left out, not measured in ${[INT_UNMEASURED.some((u) => u.cur) ? NEWN : null, INT_UNMEASURED.some((u) => u.old) ? OLDN : null].filter(Boolean).join(" / ")} (the MeatAxe timed out first in that run)` }) : null,
     ].filter(Boolean);
     parts.forEach((p) => s.appendChild(p));
     // the two versions everything is compared on
@@ -491,40 +558,50 @@
     box.style.maxHeight = "none";
   }
 
-  // mean of per-run phase shares (every run weighs the same, whatever its size)
+  // share of each phase in the summed time of the runs (a 4-minute run weighs more than a 10 ms one, so
+  // the bars say where the time of the table's cases goes). _ms: the summed time, _n: number of runs
   function meanShares(runs, keys) {
     const acc = {};
     for (const k of keys) acc[k] = 0;
-    let n = 0;
+    let n = 0, all = 0;
     for (const run of runs) {
       const ph = phaseMs(run, keys);
       const tot = sum(keys.map((k) => ph[k]));
       if (!(tot > 0)) continue;
-      for (const k of keys) acc[k] += ph[k] / tot;
+      for (const k of keys) acc[k] += ph[k];
+      all += tot;
       n++;
     }
-    if (n) for (const k of keys) acc[k] /= n;
-    return n ? acc : null;
+    if (!n) return null;
+    for (const k of keys) acc[k] /= all;
+    Object.defineProperty(acc, "_ms", { value: all });
+    Object.defineProperty(acc, "_n", { value: n });
+    return acc;
   }
 
-  // mean phase shares of the MatrixIntertwiners reference: OLD's MatrixIntertwiners, or the MeatAxe
+  // phase shares of the MatrixIntertwiners reference: OLD's MatrixIntertwiners, or the MeatAxe
   function refShares(xs) {
-    return INT_VS_OLD ? meanShares(xs.map((x) => x.ref && runOrPartial(x.ref)).filter(Boolean), INT_PH) : mtxShares(xs);
+    // finished runs only, like NEW's side (a stopped run's phases are not a whole run)
+    return INT_VS_OLD ? meanShares(xs.map((x) => x.ref && x.ref.run).filter(Boolean), INT_PH) : mtxShares(xs);
   }
-  // mean shares of the MeatAxe steps over MatrixIntertwiners inputs
+  // shares of the MeatAxe steps in the summed MeatAxe time over MatrixIntertwiners inputs
   function mtxShares(xs) {
     const acc = { m_irr: 0, m_hom: 0, mtx_total: 0 };
-    let n = 0;
+    let n = 0, all = 0;
     for (const x of xs) {
       const ph = mtxPhaseMs(x.r, x.mtx);
       if (!ph) continue;
       const tot = ph.m_irr + ph.m_hom + ph.mtx_total;
       if (!(tot > 0)) continue;
-      for (const k in acc) acc[k] += ph[k] / tot;
+      for (const k in acc) acc[k] += ph[k];
+      all += tot;
       n++;
     }
-    if (n) for (const k in acc) acc[k] /= n;
-    return n ? acc : null;
+    if (!n) return null;
+    for (const k in acc) acc[k] /= all;
+    Object.defineProperty(acc, "_ms", { value: all });
+    Object.defineProperty(acc, "_n", { value: n });
+    return acc;
   }
 
   // small inline stacked bar of phase shares, with a tooltip listing all phases
@@ -550,8 +627,8 @@
     });
     const wrap = el("span", { style: "display:inline-block;vertical-align:middle" }, [svg]);
     Charts.attachTooltip(wrap, () => ({
-      title: "share of the running time (mean over runs)",
-      rows: keys.filter((k) => shares[k] > 0).sort((a, b) => shares[b] - shares[a]).map((k) => ({ label: PH[k].label, value: (100 * shares[k]).toFixed(1) + "%", color: css(PH[k].color) })),
+      title: `share of the summed running time${shares._n ? ` of ${shares._n} runs (${fmtMs(shares._ms)})` : ""}`,
+      rows: keys.filter((k) => shares[k] > 0).sort((a, b) => shares[b] - shares[a]).map((k) => ({ label: PH[k].label, value: (100 * shares[k]).toFixed(1) + "%" + (shares._ms ? ` · ${fmtMs(shares[k] * shares._ms)}` : ""), color: css(PH[k].color) })),
     }));
     return wrap;
   }
@@ -662,9 +739,9 @@
     const vals = uniq(items.map((x) => x[dim])).sort(byNum);
     const cats = vals.map((v) => {
       const runs = items.filter((x) => x[dim] === v).map(runOf).filter(Boolean);
-      return { key: v, label: `${labelPrefix} = ${v}`, sh: meanShares(runs, keys), note: `mean over ${runs.length} runs` };
+      return { key: v, label: `${labelPrefix} = ${v}`, sh: meanShares(runs, keys), note: `${runs.length} runs` };
     }).filter((c) => c.sh);
-    Charts.stack(container, { categories: cats, segments: segs(keys), value: (c, s) => c.sh[s.key], percent: true, format: (v) => (100 * v).toFixed(1) + "%", left: 70 });
+    Charts.stack(container, { categories: cats, segments: segs(keys), value: (c, s) => c.sh[s.key], percent: true, timeOf: (c, s) => c.sh._ms * c.sh[s.key], format: fmtMs, left: 70 });
   }
 
   function expandFamily(panel, r) {
@@ -695,8 +772,8 @@
       [NEWN, meanShares(ps.map(bRun).filter(Boolean), BRANCH_PH), BRANCH_PH, r.t1],
       [OLDN, meanShares(ps.map(mRun).filter(Boolean), OLD_PH), OLD_PH, r.t2],
     ], g));
-    const c1 = card(`${NEWN}: phases by n`, "Mean over all q."), c2 = card(`${NEWN}: phases by q`, "Mean over all n.");
-    const c3 = ps.length ? card(`${OLDN}: phases by n`, "Mean over all q, comparable cases only.") : null;
+    const c1 = card(`${NEWN}: phases by n`, "Share of the summed time over all q."), c2 = card(`${NEWN}: phases by q`, "Share of the summed time over all n.");
+    const c3 = ps.length ? card(`${OLDN}: phases by n`, "Share of the summed time over all q, comparable cases only.") : null;
     sharesBy(c1, all, "pn", bRun, BRANCH_PH, "n");
     sharesBy(c2, all, "pq", bRun, BRANCH_PH, "q");
     if (c3) sharesBy(c3, ps, "pn", mRun, OLD_PH, "n");
@@ -716,7 +793,7 @@
   // rows: [name, shares, phaseKeys, median ms]; bar length is proportional to the median time
   function compareCard(title, rows, g) {
     const cmp = el("div", { class: "card" }, [el("h3", { text: title }),
-      el("p", { class: "note", text: "Bar length: median running time over all n and q. Colours: mean share of each phase. Hover a bar for every phase." })]);
+      el("p", { class: "note", text: "Comparable cases only. Bar length: median running time over all n and q. Colours: share of each phase in the summed time. Hover a bar for every phase." })]);
     const top3 = (sh, keys) => keys.filter((k) => sh[k] > 0).sort((a, b) => sh[b] - sh[a]).slice(0, 3)
       .map((k) => `${PH[k].label} ${Math.round(100 * sh[k])}%`).join(" · ");
     const maxW = Math.max(140, Math.min(360, (g.clientWidth || 800) / 2 - 200));
@@ -755,8 +832,8 @@
       [REFN, r.mtxShares, REF_PH, r.t2],
     ], g));
     const runOf = (x) => x.r.run;
-    sharesBy(card("Phases by n", "Mean share over all q."), xs, "pn", runOf, INT_PH, "n");
-    sharesBy(card("Phases by q", "Mean share over all n."), xs, "pq", runOf, INT_PH, "q");
+    sharesBy(card("Phases by n", "Share of the summed time over all q."), xs, "pn", runOf, INT_PH, "n");
+    sharesBy(card("Phases by q", "Share of the summed time over all n."), xs, "pq", runOf, INT_PH, "q");
     // time against MTX by n (medians over q)
     const ns = uniq(xs.map((x) => x.pn)).sort(byNum);
     Charts.lines(card("Median time against n", "Median over all q, log-log scale."), {
@@ -814,6 +891,7 @@
     const wrongInt = INTS.filter((x) => x.ok === false);
     const tPres = PAIRS.filter((p) => p.status === "timeout");
     const tInt = INTS.filter((x) => x.timeout);
+    const tIntAll = INTS.filter((x) => x.timeout || x.reftimeout);   // the card counts cases, like tPres
 
     const k = $("kpis");
     Charts.clear(k);
@@ -826,12 +904,12 @@
       fewer.length ? ["bad", `${fewer.length} with fewer forms`] : ["good", `never fewer forms than ${OLDN}`]));
     const bad = invalid.length + wrongInt.length;
     k.appendChild(kpi("Correctness checks", bad ? String(bad) + " failed" : "all passed",
-      `every returned form is checked with ScalarsOfPreservedForm; every intertwiner basis is compared with the MeatAxe (${INTS.filter((x) => x.r.check_kind === "span").length} by span, the rest by dimension)${INT_VS_OLD ? `, and its dimension with ${OLDN}` : ""}`,
+      `every returned form is checked with ScalarsOfPreservedForm; every intertwiner basis is compared with the MeatAxe (${INTS.filter((x) => x.r.check_kind === "span").length} by span, ${INTS.filter((x) => x.r.check_kind && x.r.check_kind !== "span" && !/not compared/.test(x.r.check_kind)).length} by dimension${INTS.some((x) => /not compared/.test(x.r.check_kind || "")) ? `, ${INTS.filter((x) => /not compared/.test(x.r.check_kind || "")).length} not at all because the MeatAxe timed out` : ""})${INT_VS_OLD ? `, and its dimension with ${OLDN}` : ""}`,
       bad ? ["bad", `${invalid.length} invalid forms, ${wrongInt.length} wrong intertwiner spaces`] : ["good", "no wrong results"]));
-    const toCard = kpi("Timeouts and errors", String(tPres.length + tInt.length),
-      `PreservedForms: ${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}. MatrixIntertwiners: ${INT_VS_OLD ? `${tInt.length} in ${NEWN}, ${INTS.filter((x) => x.reftimeout).length} in ${OLDN}` : `${tInt.filter((x) => toCode(x.r) === "MatrixIntertwiners").length} in MatrixIntertwiners, ${tInt.filter((x) => toCode(x.r) === "MeatAxe").length} in the MeatAxe${tInt.some((x) => !toCode(x.r)) ? `, ${tInt.filter((x) => !toCode(x.r)).length} not attributed` : ""}`}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
-      tPres.length + tInt.length ? ["warn", "click to list them"] : ["good", "none"]);
-    if (tPres.length + tInt.length) {
+    const toCard = kpi("Timeouts and errors", String(tPres.length + tIntAll.length),
+      `PreservedForms: ${tPres.filter((p) => p.btimeout).length} in ${NEWN}, ${tPres.filter((p) => p.mtimeout).length} in ${OLDN}. MatrixIntertwiners: ${INT_VS_OLD ? `${tInt.length} in ${NEWN}, ${INTS.filter((x) => x.reftimeout).length} in ${OLDN}` : `${tInt.filter((x) => toCode(x.r) === "MatrixIntertwiners").length} in MatrixIntertwiners, ${INTS.filter((x) => x.reftimeout).length} in the MeatAxe${tInt.some((x) => !toCode(x.r)) ? `, ${tInt.filter((x) => !toCode(x.r) && x.r.not_run).length ? `${tInt.filter((x) => !toCode(x.r) && x.r.not_run).length} not run (a smaller n already timed out)` : ""}${tInt.some((x) => !toCode(x.r) && !x.r.not_run) ? `, ${tInt.filter((x) => !toCode(x.r) && !x.r.not_run).length} not attributed` : ""}` : ""}`}${INT_UNMEASURED.length ? ` (${INT_UNMEASURED.length} more inputs were not measured in one run because the MeatAxe timed out first; they are left out)` : ""}. Limits ${META.timeout_s || "?"} s / ${META.timeout_int_s || "?"} s per case.`,
+      tPres.length + tIntAll.length ? ["warn", "click to list them"] : ["good", "none"]);
+    if (tPres.length + tIntAll.length) {
       toCard.classList.add("clickable");
       toCard.setAttribute("tabindex", "0");
       const open = () => { state.tOnlyTO = true; state.tSuite = tPres.length ? "preserved" : "intertwiners"; go("table"); };
@@ -892,7 +970,7 @@
     Charts.stack($("ov-exit"), {
       categories: exitCats.filter((c) => sum(Object.values(c.cnt)) > 0),
       segments: EXIT_ORDER.map((e, i) => ({ key: e, label: e, color: css(EXIT_COLORS[i]) })),
-      value: (c, s) => c.cnt[s.key] || 0, percent: true, format: (v) => String(Math.round(v)), left: 118,
+      value: (c, s) => c.cnt[s.key] || 0, percent: true, valueLabel: "computations", format: (v) => String(Math.round(v)), left: 118,
     });
   }
 
@@ -935,12 +1013,13 @@
     if (p.status === "fewer") notes.push(`${NEWN} finds FEWER forms than ${OLDN}.`);
     if (p.status === "invalid") notes.push("A returned form failed the check.");
     const s = p.solves[0];
-    if (s) notes.push(`${s.cyclic ? "cyclic element found" : "best element: " + s.g_blocks + " Frobenius blocks"} · ${s.conditions} conditions · ${exitReason(s)}`);
+    if (s) notes.push(`${s.cyclic ? "cyclic element found" : "best element: " + blocksOf(s.g_blocks, s.g_sizes) + " Frobenius blocks"} · ${s.conditions} conditions · ${exitReason(s)}`);
     return { title: p.label, rows, note: notes };
   }
 
   function solveTable(solves, opts) {
     opts = opts || {};
+    const last = solves[solves.length - 1];
     const head = ["kind", "gens", "cyclic?", "Frobenius blocks g / h", "candidates", "vectors", "conditions", "kernel dimensions", "finished by", "dim", "find cyclic", "conditions", "nullspaces", "verify"];
     const t = el("table");
     const thHelp = (h, i) => (i === 6 ? "Conditions used (vectors × generators)." : i === 11 ? "Time spent building the condition matrices." : helpFor(h));
@@ -957,13 +1036,13 @@
       const kt = (s.kernel || []).length > 8 ? (s.kernel || []).slice(0, 3).join("→") + "→…→" + s.kernel.slice(-2).join("→") : (s.kernel || []).join("→");
       tb.appendChild(el("tr", {}, [
         el("td", { text: s.kind }), el("td", { text: String(s.d) }),
-        el("td", {}, [s.gcd_exit ? statusBadge("good", "gcd exit") : s.cyclic ? statusBadge("good", "yes") : statusBadge("warn", "no")]),
-        el("td", { class: "num", text: s.gcd_exit ? "–" : `${s.g_blocks} / ${s.h_blocks}` }),
-        el("td", { class: "num", text: String(s.candidates) }),
+        el("td", {}, [s.gcd_exit ? statusBadge("good", "gcd exit") : s.cyclic ? statusBadge("good", "yes") : s.g_blocks == null ? statusBadge("warn", "still searching") : statusBadge("warn", "no")]),
+        el("td", { class: "num", text: s.gcd_exit ? "–" : s.g_blocks == null ? (s.g_sizes ? `(so far) ${blocksOf(s.best_g_blocks, s.g_sizes)} / ${blocksOf(s.best_h_blocks, s.h_sizes)}` : "searching") : `${blocksOf(s.g_blocks, s.g_sizes)} / ${blocksOf(s.h_blocks, s.h_sizes)}`, title: candText(s) }),
+        el("td", { class: "num", text: String(s.candidates || (s.cand_degs || []).length) }),
         el("td", { class: "num", text: String(s.vectors) }),
         el("td", { class: "num", text: String(s.conditions) }),
         el("td", {}, [spark, el("span", { class: "mono", text: " " + kt })]),
-        (() => { const td = el("td", { text: exitReason(s) + ((s.verify || []).filter((v) => v === "rejected").length ? ` (${s.verify.filter((v) => v === "rejected").length} rejected checks)` : "") });
+        (() => { const td = el("td", { text: opts.stopped && s === last ? finishText(s, true) : exitReason(s) + ((s.verify || []).filter((v) => v === "rejected").length ? ` (${s.verify.filter((v) => v === "rejected").length} rejected checks)` : "") });
           Charts.attachTooltip(td, () => ({ title: exitReason(s), note: [EXIT_HELP[exitReason(s)]] })); return td; })(),
         el("td", { class: "num", text: s.dim != null ? String(s.dim) : "–" }),
         el("td", { class: "num", text: fmtMs(s.find_cyclic_ns / 1e6) }),
@@ -993,7 +1072,7 @@
     if (x.ok === false) notes.push("RESULT DIFFERS FROM THE MEATAXE");
     if (x.timeout) notes.push(`Stopped after ${x.r.timeout_s || "?"} s (all repetitions of both methods together).`);
     const s = x.solve;
-    if (s) notes.push(`${s.gcd_exit ? "gcd test" : s.cyclic ? "cyclic element found" : "best element: " + s.g_blocks + " Frobenius blocks"} · ${s.conditions} conditions · ${exitReason(s)}`);
+    if (s) notes.push(`${s.gcd_exit ? "gcd test" : s.cyclic ? "cyclic element found" : "best element: " + blocksOf(s.g_blocks, s.g_sizes) + " Frobenius blocks"} · ${s.conditions} conditions · ${exitReason(s)}`);
     if (x.r.irreducible != null) notes.push(x.r.irreducible ? (x.r.abs_irreducible ? "absolutely irreducible" : "irreducible, not absolutely") : "reducible");
     return { title: x.label, rows, note: notes };
   }
@@ -1190,7 +1269,7 @@
     findingCard(box, {
       title: "No cyclic element found", count: noCyc.length,
       why: "The solver had to work with an element with several Frobenius blocks, which makes every condition matrix wider. Sorted by the time spent searching. If the module allows a cyclic element, the search heuristic missed it; if not (e.g. S+S), the search time is wasted.",
-      items: noCyc.map((x) => ({ title: x.label, meta: `g: ${x.s.g_blocks} blocks, h: ${x.s.h_blocks} after ${x.s.candidates} candidates · search ${fmtMs(x.s.find_cyclic_ns / 1e6)} of ${fmtMs(x.total)}`, value: `${x.s.g_blocks} blocks`, onClick: x.onClick })),
+      items: noCyc.map((x) => ({ title: x.label, meta: `g: ${blocksOf(x.s.g_blocks, x.s.g_sizes)} blocks, h: ${blocksOf(x.s.h_blocks, x.s.h_sizes)} after ${x.s.candidates} candidates · search ${fmtMs(x.s.find_cyclic_ns / 1e6)} of ${fmtMs(x.total)}`, value: `${x.s.g_blocks} blocks`, onClick: x.onClick })),
       emptyText: "A cyclic element was always found.", emptyGood: true,
     });
 
@@ -1240,7 +1319,7 @@
     const allSh = shares(rows.flatMap((r) => r.items));
     if (allSh) cats.push({ key: "__all", label: "all", sh: allSh });
     const used = keys.filter((k) => cats.some((c) => c.sh[k] > 0));
-    Charts.stack($(id), { categories: cats, segments: segs(used), value: (c, sg) => c.sh[sg.key], percent: true, format: (v) => (100 * v).toFixed(1) + "%", left: 118 });
+    Charts.stack($(id), { categories: cats, segments: segs(used), value: (c, sg) => c.sh[sg.key], percent: true, timeOf: (c, sg) => c.sh._ms * c.sh[sg.key], format: fmtMs, left: 118 });
   }
   // only the two largest n of a family / case (the phase mix changes with n)
   function bigOnly(list, groupOf) {
@@ -1264,7 +1343,7 @@
     summaryTable("sum-pres", [
       { label: "family", get: (r) => r.key },
       { label: "geo. mean", num: true, get: (r) => (r.nok || !r.more ? ratioBadge(r.g) : el("span", { class: "meta", text: "not comparable", title: `${OLDN} returns fewer forms for these groups, so no speed-up is computed` })), title: `Geometric mean of ${OLDN} time / ${NEWN} time over comparable cases.` },
-      { label: `time per phase (${NEWN})`, get: (r) => miniStack(r.shares, BRANCH_PH), title: "mean share of the running time per algorithm step; hover for numbers, click the row for more" },
+      { label: `time per phase (${NEWN})`, get: (r) => miniStack(r.shares, BRANCH_PH), title: "share of each algorithm step in the summed running time of the runs; hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `${NEWN} faster`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : (r.more && !r.nok ? `${OLDN} finds fewer forms${OLD_IS_MASTER ? " (reducible)" : ""}` : "–") },
@@ -1353,7 +1432,7 @@
     summaryTable("sum-int", [
       { label: "case", get: (r) => r.key },
       { label: "geo. mean", num: true, get: (r) => ratioBadge(r.g) },
-      { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "mean share of the running time per algorithm step; hover for numbers, click the row for more" },
+      { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "share of each algorithm step in the summed running time of the runs; hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `faster than ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
       { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : "–" },
@@ -1389,7 +1468,7 @@
     const ok = INTS.filter((x) => x.speedup && x.ok && x.mine + x.mtx > 2);
     findingCard(box, {
       title: `Slowest against ${INT_VS_OLD ? OLDN : "the MeatAxe"}`, why: INT_VS_OLD ? `Inputs where ${OLDN} was faster, worst first; open one to compare the steps.` : "Inputs where the MeatAxe wins, worst first. Usually inputs without cyclic elements; open one to see which step costs the time.",
-      items: [...ok].sort((a, b) => a.speedup - b.speedup).filter((x) => x.speedup < 1).map((x) => ({ title: x.label, meta: `${INTN} ${fmtMs(x.mine)} · ${REFN} ${fmtMs(x.mtx)}${x.solve ? ` · ${x.solve.g_blocks} blocks, ${x.solve.conditions} conditions` : ""}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
+      items: [...ok].sort((a, b) => a.speedup - b.speedup).filter((x) => x.speedup < 1).map((x) => ({ title: x.label, meta: `${INTN} ${fmtMs(x.mine)} · ${REFN} ${fmtMs(x.mtx)}${x.solve ? ` · ${blocksOf(x.solve.g_blocks, x.solve.g_sizes)} blocks, ${x.solve.conditions} conditions` : ""}`, value: fasterText(x.speedup), onClick: () => exploreInt(x) })),
       emptyText: `Never slower than ${INT_VS_OLD ? OLDN : "the MeatAxe"}.`, emptyGood: true,
     });
     findingCard(box, {
@@ -1573,7 +1652,8 @@
   function renderExPair(p) {
     if (!p) { exSummaryCard("No run selected", []); return; }
     const bRun = runOrPartial(p.branch), mRun = runOrPartial(p.master);
-    const bPart = !!(bRun && !p.branch.run), mPart = !!(mRun && !p.master.run);
+    const bPr = p.branch && !p.branch.run && p.branch.partial_run, mPr = p.master && !p.master.run && p.master.partial_run;
+    const bPart = !!bPr, mPart = !!mPr;
     const reps = (r) => (r && r.totals_ns ? ` (runs: ${r.totals_ns.map((t) => fmtMs(t / 1e6)).join(", ")})` : "");
     exSummaryCard(p.label, [
       ["new version", el("span", {}, [el("b", { text: NEWN + ": " }), p.btimeout ? toText(p.branch) : fmtMs(p.bms) + reps(p.branch)])],
@@ -1587,10 +1667,8 @@
     ]);
     // phases
     $("x-phase-note").textContent = "Time per phase on the same scale. Hover a segment for its time and share." +
-      (bPart || mPart ? ` A bar marked "until stopped" is the repetition that ran into the time limit: its phases up to the kill (the last ${Math.max(bPart ? bRun.snapshot_age_s || 0 : 0, mPart ? mRun.snapshot_age_s || 0 : 0)} s booked to the phase that was running then).` : "");
-    const cats = [];
-    if (bRun) cats.push({ key: "b", label: NEWN + (bPart ? " (until stopped)" : ""), ph: phaseMs(bRun, BRANCH_PH) });
-    if (mRun) cats.push({ key: "m", label: OLDN + (mPart ? " (until stopped)" : ""), ph: phaseMs(mRun, OLD_PH) });
+      (bPart || mPart ? ` A bar marked "until stopped" is the repetition that ran into the time limit: its phases up to the kill (the last ${Math.max(bPart ? bPr.snapshot_age_s || 0 : 0, mPart ? mPr.snapshot_age_s || 0 : 0)} s booked to the phase that was running then).` : "");
+    const cats = [...runBars(p.branch, NEWN, BRANCH_PH), ...runBars(p.master, OLDN, OLD_PH)];
     const allKeys = uniq([...BRANCH_PH.filter((k) => k !== "other"), ...OLD_PH.filter((k) => k !== "other"), "other"]);
     Charts.stack($("x-phases"), { categories: cats, segments: segs(allKeys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 70 });
     // steps
@@ -1600,16 +1678,18 @@
       box.appendChild(el("div", { class: "empty", text: "Provisional data: the run is still going, so only the median time of this case is known. Phases, steps and per-run times appear once the run has finished." }));
       if (!bRun) return;
     }
-    if (bPart) box.appendChild(el("p", { class: "note", text: `${NEWN} was stopped in repetition ${bRun.rep}; the steps below are what it recorded until then (the chosen element and its Frobenius blocks, the kernel sizes so far).` }));
+    const st = stepsOf(p.branch, NEWN);
+    if (st.note) box.appendChild(el("p", { class: "note", text: st.note }));
     const g = el("div", { class: "grid cols-2" });
     box.appendChild(g);
     const sc = el("div", { class: "card" }, [el("h3", { text: "Scalars" }),
       el("p", { class: "note", text: "Possible scalars per generator from the characteristic polynomials; PreservedFormspace runs once per combination." })]);
     sc.appendChild(kvList(bRun ? bRun.scalars.map((s) => [s.kind, s.ok ? `${s.per_gen.join(" · ")} per generator = ${s.combos} combination${s.combos === 1 ? "" : "s"}, ${fmtMs(s.ns / 1e6)}` : `no scalar possible (${fmtMs(s.ns / 1e6)})`]) : [["–", "no data"]]));
     g.appendChild(sc);
-    const solves = p.solves.length ? p.solves : (bRun && bRun.solves) || [];
-    exSolveCards(g, solves);
-    box.appendChild(el("div", { style: "margin-top:14px" }, [solveTable(solves)]));
+    const fromRun = p.solves.length > 0;
+    const solves = fromRun ? p.solves : st.solves;
+    exSolveCards(g, solves, !fromRun && st.stopped);
+    box.appendChild(el("div", { style: "margin-top:14px" }, [solveTable(solves, { stopped: !fromRun && st.stopped })]));
   }
 
   function renderExInt(xi) {
@@ -1628,35 +1708,36 @@
       ["check", xi.ok == null ? "–" : xi.ok ? statusBadge("good", `same space as the MeatAxe (compared by ${r.check_kind})`) : statusBadge("bad", "differs from the MeatAxe")],
     ].filter(Boolean));
     $("x-phase-note").textContent = `Time per phase of ${INTN} against ${INT_VS_OLD ? OLDN : "the MeatAxe"}, on the same scale.`;
-    const cats = [];
-    const iRun = runOrPartial(r), iPart = !!(iRun && !r.run);
-    if (iRun) cats.push({ key: "mine", label: INTN + (iPart ? " (until stopped)" : ""), ph: phaseMs(iRun, INT_PH) });
+    const cats = runBars(r, INTN, INT_PH);
     if (INT_VS_OLD) {
-      const oRun = runOrPartial(o);
-      if (oRun) cats.push({ key: "old", label: OLDN + (!o.run ? " (until stopped)" : ""), ph: phaseMs(oRun, INT_PH) });
+      cats.push(...runBars(o, OLDN, INT_PH));
     } else if (xi.mtx) cats.push({ key: "mtx", label: "MeatAxe", ph: mtxPhaseMs(r, xi.mtx) });
     Charts.stack($("x-phases"), { categories: cats, segments: segs([...INT_PH, ...MTX_PH.filter((k) => cats.some((c) => c.ph[k] > 0))]), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 130 });
     const box = $("x-steps");
     Charts.clear(box);
+    const st = stepsOf(r, INTN);
+    if (st.note) box.appendChild(el("p", { class: "note", text: st.note }));
     const g = el("div", { class: "grid cols-2" });
     box.appendChild(g);
-    const solves = (iRun && iRun.solves) || [];
-    exSolveCards(g, solves);
-    if (!solves.length) box.appendChild(el("div", { class: "empty", text: xi.timeout ? "The run timed out, so no steps were recorded." : "No steps recorded." }));
+    const solves = st.solves;
+    exSolveCards(g, solves, st.stopped);
+    if (!solves.length) box.appendChild(el("div", { class: "empty", text: xi.timeout ? "The run timed out before it recorded any step (runs before 4 Dec 2026 also kept no steps of a finished repetition)." : "No steps recorded." }));
   }
 
   // one card per intertwiner computation, with its kernel trajectory
-  function exSolveCards(g, solves) {
+  function exSolveCards(g, solves, stopped) {
+    const unf = (i) => !!stopped && i === solves.length - 1;
     solves.slice(0, 6).forEach((s, i) => {
       const card = el("div", { class: "card" }, [el("h3", { text: `Intertwiner computation ${solves.length > 1 ? i + 1 + " of " + solves.length + " " : ""}(${s.kind})` })]);
       card.appendChild(kvList([
         ["generators", String(s.d)],
-        ["element search", s.gcd_exit ? statusBadge("good", "gcd test: no intertwiner exists") : `${s.cyclic ? "cyclic element found" : "no cyclic element: g has " + s.g_blocks + " blocks, h has " + s.h_blocks} after ${s.candidates} candidates (${fmtMs(s.find_cyclic_ns / 1e6)})`],
+        ["element search", s.gcd_exit ? statusBadge("good", "gcd test: no intertwiner exists") : `${elementText(s)}${s.find_cyclic_ns ? ` (${fmtMs(s.find_cyclic_ns / 1e6)})` : ""}`],
+        candText(s) ? ["candidates", candText(s)] : null,
         ["path", s.path === "single generator" ? "one-generator formula (no random vectors)" : `${s.vectors} random vectors, ${s.conditions} conditions`],
-        ["finished by", exitReason(s) + (rejectedOf(s) ? ` after ${rejectedOf(s)} rejected checks` : "")],
+        ["finished by", unf(i) ? finishText(s, true) : exitReason(s) + (rejectedOf(s) ? ` after ${rejectedOf(s)} rejected checks` : "")],
         ["result dimension", s.dim != null ? String(s.dim) : "–"],
-        ["time", `Frobenius setup ${fmtMs((s.cent_record_ns - s.find_cyclic_ns) / 1e6)} · conditions ${fmtMs(s.cond_ns / 1e6)} · nullspaces ${fmtMs(s.nullspace_ns / 1e6)} · build & verify ${fmtMs(s.verify_ns / 1e6)}`],
-      ]));
+        ["time", s.cent_record_ns == null ? (s.find_cyclic_ns ? `element search so far ${fmtMs(s.find_cyclic_ns / 1e6)}` : "see the phases above") : `Frobenius setup ${fmtMs((s.cent_record_ns - s.find_cyclic_ns) / 1e6)} · conditions ${fmtMs(s.cond_ns / 1e6)} · nullspaces ${fmtMs(s.nullspace_ns / 1e6)} · build & verify ${fmtMs(s.verify_ns / 1e6)}`],
+      ].filter(Boolean)));
       const k = s.kernel || [];
       if (k.length > 1) {
         const ch = el("div", { class: "chart", style: "margin-top:10px" });
@@ -1757,7 +1838,7 @@
         el("td", { text: NAMED_INFO[p.pn] || "", style: "white-space:normal;min-width:260px" }),
         el("td", { class: "num", text: p.btimeout ? "timeout" : fmtMs(p.bms) }), el("td", { class: "num", text: p.mtimeout ? "timeout" : fmtMs(p.mms) }),
         el("td", {}, [diff]), el("td", { text: formsText(p.master) }),
-        el("td", { text: p.solves.length ? p.solves.map((x) => (x.gcd_exit ? "gcd" : x.cyclic ? "yes" : `no (${x.g_blocks} blocks)`)).join(", ") : "–" }),
+        el("td", { text: p.solves.length ? p.solves.map((x) => (x.gcd_exit ? "gcd" : x.cyclic ? "yes" : `no (${blocksOf(x.g_blocks, x.g_sizes)} blocks)`)).join(", ") : "–" }),
         el("td", { class: "num", text: p.solves.length ? p.solves.map((x) => x.conditions).join(", ") : "–" }),
         el("td", {}, [p.invalid ? statusBadge("bad", "invalid form") : statusBadge("good", "valid")]),
       ]));
@@ -1782,15 +1863,21 @@
       ]);
       return { cols, rows, num: [1, 2, 3, 4, 5, 11], ms: [3, 4], ratio: [5], click: (i) => explorePair(list[i]) };
     }
-    const cols = ["case", "n", "q", INTN + " ms", REFN + " ms", "speed-up", "timed out", "Hom dim", "module", "cyclic", "blocks g", "candidates", "vectors", "conditions", "finished by", "check"];
-    const list = state.tOnlyTO ? INTS.filter((x) => x.timeout) : INTS;
+    const cols = ["case", "n", "q", INTN + " ms", REFN + " ms", "speed-up", "timed out", "Hom dim", "module", "cyclic", "blocks g", "block sizes g / h", "candidates", "vectors", "conditions", "finished by", "check"];
+    const list = state.tOnlyTO ? INTS.filter((x) => x.timeout || x.reftimeout) : INTS;
     const rows = list.map((x) => {
-      const s = x.solve, r = x.r;
-      return [x.case, x.n, x.q, x.timeout ? "timeout" : x.mine, x.mtx, x.speedup, x.timeout ? toText(r) : "", r.dim, r.irreducible == null ? "" : r.irreducible ? (r.abs_irreducible ? "abs. irred." : "irred.") : "reducible",
-        s ? (s.gcd_exit ? "gcd" : s.cyclic ? "yes" : "no") : "", s ? s.g_blocks : "", s ? s.candidates : "", s ? s.vectors : "", s ? s.conditions : "", s ? exitReason(s) : "",
+      // a stopped case: the element of its last finished repetition, else what the stopped one recorded
+      const r = x.r, s = x.solve || ((r.rep_run || r.partial_run || {}).solves || [])[0];
+      // the reference's timeout only counts separately when it is another version (else it is the MeatAxe part of r)
+      const refTO = INT_VS_OLD && x.reftimeout;
+      return [x.case, x.n, x.q, x.timeout ? "timeout" : x.mine, x.reftimeout ? "timeout" : x.mtx, x.speedup,
+        x.timeout && refTO ? `both (${toText(r)} / ${toText(x.ref)})` : x.timeout ? (INT_VS_OLD ? `${NEWN}: ` : "") + toText(r) : refTO ? `${OLDN}: ${toText(x.ref)}` : "", r.dim, r.irreducible == null ? "" : r.irreducible ? (r.abs_irreducible ? "abs. irred." : "irred.") : "reducible",
+        s ? (s.gcd_exit ? "gcd" : s.cyclic ? "yes" : s.g_blocks == null ? "still searching" : "no") : "", s ? (s.g_blocks != null ? s.g_blocks : s.best_g_blocks != null ? s.best_g_blocks : "") : "",
+        s && s.g_sizes ? `${sizesText(s.g_sizes)} / ${sizesText(s.h_sizes)}${s.g_blocks == null ? " (so far)" : ""}` : "",
+        s ? s.candidates || (s.cand_degs || []).length : "", s ? s.vectors : "", s ? s.conditions : "", s ? (s.g_blocks == null && !s.gcd_exit ? "did not finish" : exitReason(s)) : "",
         x.ok == null ? "" : x.ok ? "ok" : "WRONG"];
     });
-    return { cols, rows, num: [1, 2, 3, 4, 5, 7, 10, 11, 12, 13], ms: [3, 4], ratio: [5], click: (i) => exploreInt(list[i]) };
+    return { cols, rows, num: [1, 2, 3, 4, 5, 7, 10, 12, 13, 14], ms: [3, 4], ratio: [5], click: (i) => exploreInt(list[i]) };
   }
 
   function renderTable() {
@@ -2269,7 +2356,7 @@
     Charts.stack(totBox, {
       categories: phCats, segments: segs(keys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 215 });
     Charts.stack(shareBox, {
-      categories: phCats, segments: segs(keys), value: (c, s) => (c.all ? (c.ph[s.key] || 0) / c.all : 0), percent: true, format: (v) => (100 * v).toFixed(1) + "%", left: 215 });
+      categories: phCats, segments: segs(keys), value: (c, s) => (c.all ? (c.ph[s.key] || 0) / c.all : 0), percent: true, timeOf: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: 215 });
 
     // ---- timeouts: counted for the code that ran out of time
     const fb = el("div", { class: "grid cols-2", style: "margin-top:14px" });

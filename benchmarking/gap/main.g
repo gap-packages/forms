@@ -66,7 +66,10 @@ BenchTimed := function(f)
   r := rec(total_ns := BenchNow() - t, phases := BENCH.t, counts := BENCH.c,
            solves := BENCH.solves, scalars := BENCH.scalars);
   # a finished repetition: kept by run.py even if a later one times out
-  BenchEmit("REP", rec(rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, total_ns := r.total_ns));
+  # with its phases, counters and solves: if a later repetition (or the check after it) runs into the time
+  # limit, the case still shows the blocks, conditions and phases of a whole repetition
+  BenchEmit("REP", rec(rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, total_ns := r.total_ns,
+    phases := r.phases, counts := r.counts, solves := r.solves, scalars := r.scalars));
   return [r, res];
 end;
 

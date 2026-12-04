@@ -61,6 +61,7 @@ BenchNow := NanosecondsSinceEpoch;
 # BENCH holds what one call of the benchmarked function recorded.
 BENCH := rec();
 BENCH_CHILD := [];
+BENCH_STACK := [];
 BenchResetRun := function()
   BENCH_CHILD := [];
   BENCH_STACK := [];
@@ -72,7 +73,9 @@ BenchResetRun := function()
     kind := "bilinear",
     # phase times below are self times (see BenchTimedCall)
     in_space := false,
-    cur := fail
+    in_search := false,  # inside FORMS_FindCyclicElement (minimal polynomials there are candidates)
+    cur := fail,
+    cur_cr := fail       # the cent record of the running search: holds the best element so far
   );
 end;
 BenchResetRun();
@@ -82,6 +85,28 @@ BenchAddT := function(key, ns)
     BENCH.t.(key) := BENCH.t.(key) + ns;
   else
     BENCH.t.(key) := ns;
+  fi;
+end;
+
+# Frobenius block sizes of an element, from its FrobeniusNormalForm [polys, T, starts]:
+# [[size, count], ...], largest block first (the sizes are the degrees of the invariant factors).
+BenchBlockSizes := function(frob)
+  return Reversed(Collected(List(frob[1], Degree)));
+end;
+
+# The best element the running search has found so far (FORMS_FindCyclicElement stores it in the
+# cent record as soon as it improves), copied into the solve: a run killed during the search, or
+# later, still says which element it was working with.
+BenchNoteBestElement := function()
+  local cr, s;
+  cr := BENCH.cur_cr;
+  s := BENCH.cur;
+  if cr = fail or s = fail or not IsBound(cr.frob_g) or not IsBound(cr.frob_h) then return; fi;
+  s.g_sizes := BenchBlockSizes(cr.frob_g);
+  s.h_sizes := BenchBlockSizes(cr.frob_h);
+  if not IsBound(s.g_blocks) then
+    s.best_g_blocks := Length(cr.frob_g[1]);
+    s.best_h_blocks := Length(cr.frob_h[1]);
   fi;
 end;
 
@@ -108,19 +133,29 @@ BENCH_STACK := [];
 # timeout still leaves its data behind. run.py keeps the last one.
 BENCH_SNAP := rec(on := false, last := 0, start := 0, rep := 0, what := "", every := 2 * 10^9);
 BenchSnapshot := function(force)
-  local now, ph, i, f, k, running;
+  local now, ph, i, f, k, running, inner;
   if not BENCH_SNAP.on then return; fi;
   now := BenchNow();
   if not force and now - BENCH_SNAP.last < BENCH_SNAP.every then return; fi;
   BENCH_SNAP.last := now;
+  BenchNoteBestElement();
   ph := ShallowCopy(BENCH.t);
   for i in [1..Length(BENCH_STACK)] do
     f := BENCH_STACK[i];
-    k := now - f.start - BENCH_CHILD[i];
+    # self time so far: minus the finished calls below it (BENCH_CHILD) and minus the call below
+    # it that is still running (BENCH_STACK[i+1]), which is booked to its own phase
+    if i < Length(BENCH_STACK) then
+      inner := now - BENCH_STACK[i + 1].start;
+    else
+      inner := 0;
+    fi;
+    k := now - f.start - BENCH_CHILD[i] - inner;
     if IsBound(ph.(f.key)) then ph.(f.key) := ph.(f.key) + k; else ph.(f.key) := k; fi;
   od;
   running := List(BENCH_STACK, f -> f.key);
-  BenchEmit("PARTIAL", rec(rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, elapsed_ns := now - BENCH_SNAP.start,
+  # self_time: 2 = the running calls' self times exclude the running call below them (before 4 Dec 2026
+  # that call was counted again in every phase above it)
+  BenchEmit("PARTIAL", rec(self_time := 2, rep := BENCH_SNAP.rep, what := BENCH_SNAP.what, elapsed_ns := now - BENCH_SNAP.start,
     phases := ph, counts := BENCH.c, solves := BENCH.solves, scalars := BENCH.scalars, running := running));
 end;
 
@@ -231,7 +266,8 @@ BenchInstrumentBranch := function()
       BENCH.cur := rec(kind := BENCH.kind, n := NrRows(args[1][1]), d := Length(args[1]),
                        find_cyclic_ns := 0, candidates := 0, vectors := 0, conditions := 0,
                        kernel := [], verify := [], cond_ns := 0, nullspace_ns := 0,
-                       verify_ns := 0, path := "general");
+                       verify_ns := 0, path := "general", cand_degs := []);
+      BENCH.cur_cr := fail;
       Add(BENCH.solves, BENCH.cur);
     end,
     function(args, cr, ns)
@@ -243,6 +279,9 @@ BenchInstrumentBranch := function()
         s.g_blocks := Length(cr.frob_g[3]);
         s.h_blocks := Length(cr.frob_h[3]);
         s.g_mindeg := Degree(cr.frob_g[1][1]);
+        s.g_sizes := BenchBlockSizes(cr.frob_g);
+        s.h_sizes := BenchBlockSizes(cr.frob_h);
+        Unbind(s.best_g_blocks); Unbind(s.best_h_blocks);   # the final element is known now
         s.cyclic := s.g_blocks = 1 and s.h_blocks = 1;
       else
         s.g_blocks := 0; s.h_blocks := 0; s.g_mindeg := 0; s.cyclic := false;
@@ -255,6 +294,8 @@ BenchInstrumentBranch := function()
 
   BenchWrapGlobal("FORMS_FindCyclicElement", "find_cyclic",
     function(args)
+      BENCH.cur_cr := args[1];
+      BENCH.in_search := true;
       start_mp := 0;
       if IsBound(BENCH.c.minpoly) then start_mp := BENCH.c.minpoly; fi;
     end,
@@ -262,12 +303,20 @@ BenchInstrumentBranch := function()
       local now;
       now := 0;
       if IsBound(BENCH.c.minpoly) then now := BENCH.c.minpoly; fi;
+      BENCH.in_search := false;
       BENCH.cur.find_cyclic_ns := BENCH.cur.find_cyclic_ns + ns;
       BENCH.cur.candidates := now - start_mp;
     end);
 
+  # the degree of every candidate's minimal polynomial (n = cyclic), in the order they were tried
   BenchWrapGlobal("FORMS_MinimalPolynomial", "minpoly",
-    function(args) BenchInc("minpoly"); end, fail);
+    function(args) BenchInc("minpoly"); end,
+    function(args, res, ns)
+      if BENCH.in_search and BENCH.cur <> fail then
+        Add(BENCH.cur.cand_degs, Degree(res[1][1]));
+        if not IsBound(BENCH.cur.cand_n) then BENCH.cur.cand_n := NrRows(args[1]); fi;
+      fi;
+    end);
 
   BenchWrapGlobal("FORMS_ComputeCentralizingSpaceOp", "space",
     fail,

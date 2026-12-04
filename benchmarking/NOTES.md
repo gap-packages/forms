@@ -150,6 +150,13 @@ heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntO
   `INTN` / `REFN`, phases `REF_PH`, shares `refShares`; HTML: `.int-new`, `.int-ref`,
   `.if-int-mtx`, `.if-int-old`. Correctness is always checked against the MeatAxe, plus the
   dimension against OLD when `INT_VS_OLD`.
+  A record with `timeout_in.code == "MeatAxe"` has no MatrixIntertwiners time (the MeatAxe ran
+  first and used up the limit). With `INT_VS_OLD` such inputs are not a timeout of either
+  version: they are left out (`INT_UNMEASURED`, named in the header). Against the MeatAxe,
+  `x.reftimeout` also covers a reused MeatAxe result that had timed out (`mtx_timeout_s`, no
+  `mtx_ns`).
+* `median` averages the two middle values for an even count (it used to take the lower one,
+  which made the per-family "median time" columns far too low).
 * Timeouts: `gap/main.g` writes `results/progress/<case>.txt` ("MeatAxe 2") before every timed
   call; on a timeout `run.py` stores it as `timeout_in` = {code, rep}. Larger n skipped after a
   timeout are recorded with `not_run`. The overview's timeout card opens the table filtered to
@@ -163,6 +170,23 @@ heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntO
   `reps_done` and `partial_run` (last snapshot; the time since it is booked to the innermost
   running phase, `snapshot_age_s`). `partial_run` is deliberately not `run`: the overview
   statistics only use finished runs; the case explorer shows it, marked "until stopped".
+  - Snapshots before the fix of 4 Dec 2026 (no `self_time: 2`) counted a running call's time again
+    in every running call above it (e.g. Sp+Sp: cent_record + minpoly > the limit); the explorer
+    says so for such records.
+  - `@@REP` carries the whole repetition (phases, counts, solves, scalars); `run.py` keeps the
+    last finished one of the code under test as `rep_run` (`reps_done` keeps only the times). The
+    explorer shows `rep_run` and `partial_run` as two bars, and the steps of `rep_run` if present.
+  - Solves record `g_sizes` / `h_sizes` (Frobenius block sizes `[[size, count], ...]`, largest
+    first, from the invariant factors' degrees), and `cand_degs` / `cand_n` (degree of every
+    candidate's minimal polynomial in FORMS_FindCyclicElement). During the search, each snapshot
+    copies the best element so far from the cent record (`BENCH.cur_cr`, set in the
+    FindCyclicElement wrapper) into `g_sizes` / `h_sizes` with `best_g_blocks` / `best_h_blocks`;
+    `g_blocks` exists only once FORMS_BuildCentRecord returned. Site helpers: `sizesText`,
+    `blocksOf`, `elementText`, `candText`, `finishText`, `runBars`, `stepsOf`.
+* Phase shares (`meanShares`, `mtxShares`, the Compare tab) are shares of the summed time of the
+  runs, not means of per-run shares (that let 10 ms runs outweigh minutes-long ones, so the bars
+  did not match the tables' times). `_ms` / `_n` on the result: summed time and number of runs;
+  percent stack charts take `timeOf` (or `valueLabel` for counts) for their tooltips.
 * MeatAxe reuse: with `--versions branch` (or `--mtx reuse`) the intertwiner suite runs without
   the MeatAxe (`BENCH_SKIP_MTX`), checks the result itself (intertwines + independent) and copies
   the MeatAxe side from the newest earlier run on the same inputs (`mtx_from`, dimension check).
