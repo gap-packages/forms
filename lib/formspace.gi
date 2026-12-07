@@ -586,10 +586,10 @@ FORMS_FindCyclicElement := function(cent_rec)
     if cent_rec.frob_g[3] + cent_rec.frob_h[3] <= Int(Log2Int(n))
         return true;
     else
+        # We got unlucky and did not find a good element. Fall back to the Meataxe.
         cent_rec.use_meataxe := true;
         return false;
     fi;
-    # We got unlucky and did not find a good element. Fall back to the Meataxe.
 end;
 
 # Computes the part of the condition matrix that only depends on vec and not on the generator specific generator. Needed by FORMS_ComputeConditionMatrixForCent
