@@ -583,7 +583,7 @@ FORMS_FindCyclicElement := function(cent_rec)
         cent_rec.frob_g := FrobeniusNormalForm(g);
         cent_rec.frob_h := FrobeniusNormalForm(h);
     fi;
-    if cent_rec.frob_g[3] + cent_rec.frob_h[3] <= Int(Log2Int(n))
+    if Size(cent_rec.frob_g[3]) + Size(cent_rec.frob_h[3]) <= Int(Log2Int(cent_rec.n)) then
         return true;
     else
         # We got unlucky and did not find a good element. Fall back to the Meataxe.
