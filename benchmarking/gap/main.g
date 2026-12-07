@@ -49,9 +49,9 @@ else
 fi;
 if BENCH_MODE = "intertwiners" then
   # split the MeatAxe reference into irreducibility tests and the rest (same keys as on master)
-  BenchWrapComponent(MTX, "IsIrreducible", "mtx_irreducible");
-  BenchWrapComponent(MTX, "IsAbsolutelyIrreducible", "mtx_abs_irreducible");
-  BenchWrapComponent(MTX, "Homomorphisms", "mtx_homomorphisms");
+  BenchWrapComponent(MTX, "IsIrreducible", BenchMtxKey("mtx_irreducible"));
+  BenchWrapComponent(MTX, "IsAbsolutelyIrreducible", BenchMtxKey("mtx_abs_irreducible"));
+  BenchWrapComponent(MTX, "Homomorphisms", BenchMtxKey("mtx_homomorphisms"));
 fi;
 
 # Run f once with the instrumentation reset; return the record of the run.
@@ -189,6 +189,45 @@ BenchRunIntertwinersOnly := function(case)
   return out;
 end;
 
+# The MeatAxe alone on a MatrixIntertwiners input (a master run, run.py --versions master): the
+# baseline that runs of the new code reuse. Same input, fresh modules and seeds as the reference in
+# BenchRunIntertwiners, but in its own process with its own time limit, so it is measured even where
+# MatrixIntertwiners times out. totals_ns/run/dim repeat the MeatAxe's (master's way of computing them).
+BenchRunMeatAxeOnly := function(case)
+  local data, out, mtx, mtxruns, k, r, M1, M2, res2;
+  data := BenchIntertwinerInput(case[1], case[2], case[3], case[4]);
+  if data = fail then return rec(skipped := true); fi;
+  out := rec(n := data.n, q := data.q, ngens := Length(data.As), meataxe_only := true);
+  mtx := [];
+  mtxruns := [];
+  for k in [1..BENCH_REPS] do
+    # fresh modules every time, so the MeatAxe cannot reuse cached results
+    M1 := GModuleByMats(data.As, data.F);
+    M2 := GModuleByMats(data.Bs, data.F);
+    BenchSeed(case[4] + 1000 * k);
+    BenchProgress(case, "MeatAxe", k);
+    r := BenchTimed(function() return MTX.BasisModuleHomomorphisms(M1, M2); end);
+    res2 := r[2];
+    Add(mtx, r[1].total_ns);
+    Add(mtxruns, rec(total_ns := r[1].total_ns, phases := ShallowCopy(r[1].phases)));
+    if r[1].total_ns > BENCH_LONG_NS then break; fi;   # large case: one repetition only
+  od;
+  out.mtx_ns := mtx;
+  out.mtx_run := mtxruns[BenchMedianIndex(mtx)];
+  out.mtx_dim := Length(res2);
+  out.totals_ns := mtx;
+  out.run := out.mtx_run;
+  out.dim := out.mtx_dim;
+  # module structure (cached in M1 by now, not timed)
+  out.irreducible := MTX.IsIrreducible(M1);
+  if out.irreducible then
+    out.abs_irreducible := MTX.IsAbsolutelyIrreducible(M1);
+  else
+    out.abs_irreducible := false;
+  fi;
+  return out;
+end;
+
 BenchRunIntertwiners := function(case)
   local data, out, runs, mtx, mtxruns, k, r, t, M1, M2, res2, mine, med, irr, absirr;
   if BENCH_SKIP_MTX then return BenchRunIntertwinersOnly(case); fi;
@@ -261,7 +300,9 @@ BenchWarmup := function(case)
     fi;
   else
     A := List([1..2], i -> BenchRandMat(6, F));
-    MatrixIntertwiners(A, BenchConjugate(A, F), F);
+    if BENCH_VERSION <> "master" then
+      MatrixIntertwiners(A, BenchConjugate(A, F), F);
+    fi;
     if not BENCH_SKIP_MTX then
       MTX.BasisModuleHomomorphisms(GModuleByMats(A, F), GModuleByMats(BenchConjugate(A, F), F));
     fi;
@@ -276,6 +317,8 @@ BenchMain := function()
     BenchWarmup(case);
     if BENCH_MODE = "preserved" then
       r := BenchRunPreserved(case);
+    elif BENCH_VERSION = "master" then
+      r := BenchRunMeatAxeOnly(case);
     else
       r := BenchRunIntertwiners(case);
     fi;

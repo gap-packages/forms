@@ -62,7 +62,9 @@ BenchNow := NanosecondsSinceEpoch;
 BENCH := rec();
 BENCH_CHILD := [];
 BENCH_STACK := [];
+BENCH_IN_FALLBACK := false;   # true while the branch's MeatAxe fallback runs (see BenchMtxKey)
 BenchResetRun := function()
+  BENCH_IN_FALLBACK := false;
   BENCH_CHILD := [];
   BENCH_STACK := [];
   BENCH := rec(
@@ -228,6 +230,26 @@ BenchWrapComponent := function(r, comp, key)
   end;
 end;
 
+# The branch's MeatAxe fallback (since 408f60b): while it runs, every MTX call is booked as the
+# phase "meataxe_fallback" (also the MTX components wrapped for the reference in main.g).
+BenchMtxKey := key -> function(args)
+  if BENCH_IN_FALLBACK then return "meataxe_fallback"; fi;
+  return key;
+end;
+BenchWrapFallbackMTX := function()
+  local orig;
+  orig := MTX.BasisModuleHomomorphisms;
+  MTX.BasisModuleHomomorphisms := function(args...)
+    local r;
+    if BENCH_IN_FALLBACK then
+      r := BenchTimedCall(orig, args, "meataxe_fallback")[1];
+      if Length(r) = 0 then return; fi;
+      return r[1];
+    fi;
+    return CallFuncList(orig, args);
+  end;
+end;
+
 # ---------------------------------------------------------------------------
 # Instrumentation of the new (formspace branch) code
 # ---------------------------------------------------------------------------
@@ -260,6 +282,7 @@ end;
 BenchInstrumentBranch := function()
   local start_mp;
   BenchInstrumentScalars();
+  BenchWrapFallbackMTX();
 
   BenchWrapGlobal("FORMS_BuildCentRecord", "cent_record",
     function(args)
@@ -288,6 +311,12 @@ BenchInstrumentBranch := function()
       fi;
       if cr.d = 1 then
         s.path := "single generator";
+      fi;
+      # since 408f60b: no good element found -> the solve is handed to MTX.BasisModuleHomomorphisms
+      # (the blocks above are then those of the best element tried, not of a used one)
+      s.meataxe_fallback := IsBound(cr.use_meataxe) and cr.use_meataxe = true;
+      if s.meataxe_fallback then
+        s.path := "meataxe fallback";
       fi;
       BenchSnapshot(true);   # the chosen element (blocks) is known now: worth keeping at once
     end);
@@ -319,8 +348,11 @@ BenchInstrumentBranch := function()
     end);
 
   BenchWrapGlobal("FORMS_ComputeCentralizingSpaceOp", "space",
-    fail,
+    function(args)
+      BENCH_IN_FALLBACK := IsBound(args[1].use_meataxe) and args[1].use_meataxe = true;
+    end,
     function(args, res, ns)
+      BENCH_IN_FALLBACK := false;
       BENCH.cur.space_ns := ns;
       BENCH.cur.dim := Length(res);
     end);

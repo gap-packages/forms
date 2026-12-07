@@ -61,9 +61,33 @@ After changing lib/, check that "other" did not jump (Compare versions → Where
 and grep `BenchInstrumentBranch` for the old names. On master, reading common.g prints
 "unbound global" warnings for the branch-only functions; that is expected.
 
+MeatAxe fallback (lib since 408f60b): when FORMS_FindCyclicElement finds no good element it sets
+`cent_rec.use_meataxe` and FORMS_ComputeCentralizingSpaceOp calls MTX.BasisModuleHomomorphisms.
+The pre-hook of "space" sets `BENCH_IN_FALLBACK`; while it is true every MTX call (also the
+components main.g wraps for the reference, via `BenchMtxKey`) is booked as phase
+`meataxe_fallback` (site step "MeatAxe fallback", in BRANCH_PH and INT_PH). The solve record gets
+`meataxe_fallback: true` and path "meataxe fallback"; its g/h blocks are those of the best element
+tried. Site: exit reason "MeatAxe fallback", block bucket `blkmtx`. Older runs have neither.
+
+MeatAxe baseline (since 4 Dec 2026): the MeatAxe is never timed inside the branch's
+MatrixIntertwiners job any more (it ran there after MatrixIntertwiners, in the same process and time
+limit, so a MatrixIntertwiners timeout meant no MeatAxe result). Master's intertwiner job times
+`MTX.BasisModuleHomomorphisms` alone (`BenchRunMeatAxeOnly`, records `version: "master"`,
+`meataxe_only: true`, `totals_ns`/`run`/`dim` = the MeatAxe's; same inputs, seeds and fresh modules
+as before). Branch records always get the MeatAxe side copied (`mtx_from`): from master's job of the
+same run, else from the newest not deprecated run with MeatAxe results (`mtx_reference`; it takes
+one whole run, never per case, so a small master test run would become the reference: deprecate it).
+Baseline run: `./run.py -j 2 --versions master` (PreservedForms on master + the MeatAxe), then
+`--deprecate` the old baseline runs. At export, branch records whose `mtx_from` run is deprecated are
+refilled from the current reference (`collect_versions`), so every comparison moves to the new
+baseline; also the inputs that old reference had no result for (no `mtx_from` on the record, the
+run's `meta.mtx_from` names the reference). First baseline of this kind: run 20261204-204223
+(20261203-222134 deprecated). `--mtx reuse` skips master's MeatAxe job. The Compare tab uses master's own `i|` records
+(marked `mtx: 1` by compact_result) instead of building them from branch records.
+
 ## Comparing versions (the main workflow)
 
-1. Commit, then `./run.py -j 2 --versions branch` (master is reused, so only the new code runs).
+1. Commit, then `./run.py -j 2 --versions branch` (master and the MeatAxe are reused, so only the new code runs).
    Keep `-j` and the preset the same between versions. Older commits: `--ref <commit>`.
 2. "Compare versions" tab ranks all ticked versions (`rankModel` in app.js): everything is
    computed on the cases that *every* ticked version measured (common cases); timing averages
@@ -73,7 +97,7 @@ and grep `BenchInstrumentBranch` for the old names. On master, reading common.g 
    fewer forms, wrong), ratio bars, an over-time line chart (versions in run order), heatmap
    version × family / n / q, "Progression per …" small multiples (one line chart per
    family / case / n / q, versions in run order, shared log2 y range; solid = vs baseline on
-   the common cases, dashed = `sameRun` vs master / MeatAxe; master points hollow),
+   the common cases, dashed = `sameRun` vs master / MeatAxe; master runs are not drawn in the line charts (Over time, Progression): they are the baseline, the 1× line — the user found master as a point confusing, 5 Dec 2026),
    absolute and relative time per step per version, differing
    timeouts (counted for the code that ran out of time: a case stopped inside the MeatAxe is
    master's timeout, the branch record gets `mto` instead of `to`), and at the bottom, folded,
@@ -140,8 +164,12 @@ heatmaps, phase breakdown, scaling exponents, "worth a look" cards), `renderIntO
   recently benchmarked new-code version against the most recent master) and maps them to the
   roles `branch` / `master` in `buildModel()`, so the rest of the code still says branch/master.
   Visible names come from `NEWN` / `OLDN` (`shortName`: short commit, "master " prefix for the
-  MeatAxe based code, plus "(new)"/"(old)" by run stamp when the two runs differ; the full
-  `vLabel` is only in the header and picker); master-specific explanations are guarded by
+  MeatAxe based code, plus "(newer)"/"(older)" by commit date for two versions of the same role,
+  "(later run)"/"(earlier run)" for the same commit twice, nothing for master vs new code: a separate
+  baseline run of master usually happens after the new code's run; the full
+  `vLabel` is only in the header and picker). Run labels (`runLabel`): the stamp is the END of the
+  run, its start is meta.date (`run_date` / BENCH_RUNS), shown as "4 Dec 2026 16:33–17:41"
+  (changed 7 Dec 2026: the end time alone read as the start); master-specific explanations are guarded by
   `OLD_IS_MASTER`; the old version's phase set is `OLD_PH`. HTML placeholders: `.v-new`,
   `.v-old`, `.if-old-master`.
 * MatrixIntertwiners: when OLD is new code with intertwiner records (`INT_VS_OLD`), NEW's

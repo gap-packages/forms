@@ -576,17 +576,20 @@ FORMS_FindCyclicElement := function(cent_rec)
     od;
 
 
-    # We got unlucky and did not find a good element. Fall back to the Meataxe.
-    cent_rec.use_meataxe := true;
-    return false;
     # # Here we have gotten unlucky and our heurstics have rejected all the elements we tested. I expect this to pretty much never happen.. Maybe something special should happen in this case like calling the MeatAxe function MTX.BasisModuleHomomorphisms as it is not so reliant on finding a good element. Maybe this is a TODO? Anyways, for now just take the last elements. 
-    # if not IsBound(cent_rec.frob_g) then
-    #     cent_rec.g := g;
-    #     cent_rec.h := h;
-    #     cent_rec.frob_g := FrobeniusNormalForm(g);
-    #     cent_rec.frob_h := FrobeniusNormalForm(h);
-    # fi;
-    # return true;
+    if not IsBound(cent_rec.frob_g) then
+        cent_rec.g := g;
+        cent_rec.h := h;
+        cent_rec.frob_g := FrobeniusNormalForm(g);
+        cent_rec.frob_h := FrobeniusNormalForm(h);
+    fi;
+    if cent_rec.frob_g[3] + cent_rec.frob_h[3] <= Int(Log2Int(n))
+        return true;
+    else
+        cent_rec.use_meataxe := true;
+        return false;
+    fi;
+    # We got unlucky and did not find a good element. Fall back to the Meataxe.
 end;
 
 # Computes the part of the condition matrix that only depends on vec and not on the generator specific generator. Needed by FORMS_ComputeConditionMatrixForCent

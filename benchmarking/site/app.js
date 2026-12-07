@@ -143,6 +143,7 @@
     nullspace: { label: "nullspaces", color: "--series-5", f: (p) => g0(p, "nullspace") , help: "FORMS_NullspaceMat inside the solver: solving the conditions collected so far." },
     verify: { label: "build & verify", color: "--series-6", f: (p) => g0(p, "build_verify") , help: "FORMS_ReturnCent: building the intertwiners from the kernel, and checking a candidate after an early exit." },
     filter: { label: "filter & quadratic form", color: "--series-7", f: (p) => g0(p, "filter_bilinear") + g0(p, "filter_unitary") + g0(p, "quadratic") + g0(p, "nullspace_other") , help: "FORMS_FilterBilinearForms / FORMS_FilterUnitaryForms (keeping only symmetric / alternating / hermitian forms) and the quadratic form in characteristic 2." },
+    fallback: { label: "MeatAxe fallback", color: "--series-8", f: (p) => g0(p, "meataxe_fallback") , help: "MTX.BasisModuleHomomorphisms, called by the new code (since 408f60b) when FORMS_FindCyclicElement found no good enough element." },
     m_irr: { label: "MeatAxe irreducibility tests", color: "--ph-mtx-irr", f: (p) => g0(p, "mtx_irreducible") + g0(p, "mtx_abs_irreducible") , help: "MTX.IsIrreducible and MTX.IsAbsolutelyIrreducible." },
     m_hom: { label: "MeatAxe homomorphisms", color: "--ph-mtx-hom", f: (p) => g0(p, "mtx_homomorphisms") , help: "MTX.Homomorphisms; for MatrixIntertwiners inputs: everything in BasisModuleHomomorphisms except the irreducibility tests." },
     m_inv: { label: "form extraction (master)", color: "--ph-extract", f: (p) => g0(p, "invariant_forms") , help: "The rest of ClassicalForms_InvariantForms on master: turning module homomorphisms into forms." },
@@ -150,9 +151,9 @@
     m_quad: { label: "quadratic form", color: "--series-7", f: (p) => g0(p, "quadratic") , help: "ClassicalForms_QuadraticForm(2): the quadratic form in characteristic 2 (same function as in the new code's filter step)." },
     other: { label: "other", color: "--other", f: () => 0 , help: "Time not inside any measured step: group set-up, building form objects, overhead." },
   };
-  const BRANCH_PH = ["scalars", "cyclic", "setup", "cond", "nullspace", "verify", "filter", "other"];
+  const BRANCH_PH = ["scalars", "cyclic", "setup", "cond", "nullspace", "verify", "fallback", "filter", "other"];
   const MASTER_PH = ["scalars", "m_irr", "m_hom", "m_inv", "m_quad", "other"];
-  const INT_PH = ["cyclic", "setup", "cond", "nullspace", "verify", "other"];
+  const INT_PH = ["cyclic", "setup", "cond", "nullspace", "verify", "fallback", "other"];
   let OLD_PH = MASTER_PH;     // phases of the old version: master's, or the new code's when comparing two new-code versions
   const MTX_PH = ["m_irr", "m_hom", "mtx_total"];
   // MeatAxe side of a MatrixIntertwiners input, in ms: irreducibility tests, and the rest of
@@ -212,6 +213,7 @@
     { key: "blk8", label: "5–8 blocks", test: (b) => b >= 5 && b <= 8, color: "--seq-3" },
     { key: "blk16", label: "9–16 blocks", test: (b) => b >= 9 && b <= 16, color: "--seq-2" },
     { key: "blkmany", label: "more than 16 blocks", test: (b) => b > 16, color: "--seq-1" },
+    { key: "blkmtx", label: "MeatAxe fallback", color: "--ph-mtx-irr", help: "No good enough element was found; the MeatAxe computed the space. Hover for the best element that was tried." },
     { key: "blkgcd", label: "no element (gcd test)", color: "--other", help: "The gcd test on the minimal polynomials ended the computation before an element was needed." },
     { key: "blkto", label: "timed out", color: "--hatch", help: "The case ran out of time; no finished computation." },
   ];
@@ -219,9 +221,11 @@
   function sideElement(s, side) {
     if (s.gcd_exit) return { bucket: "blkgcd", shape: "no element needed (gcd test)" };
     const b = side === "g" ? s.g_blocks : s.h_blocks;
+    if (s.meataxe_fallback && (b == null || b === 0)) return { bucket: "blkmtx", shape: "no element tried" };
     if (b == null || b === 0) return null;
     // h: runs before 4 Dec 2026 kept only its number of blocks (no largest block), later runs all sizes
     const bl = side === "g" ? blockList(s.n, b, s.g_mindeg, s.g_sizes) : blockList(s.n, b, null, s.h_sizes);
+    if (s.meataxe_fallback) return { bucket: "blkmtx", shape: "best tried: " + shapeText(bl) };
     return { bucket: BLOCK_BUCKETS.find((k) => k.test && k.test(b)).key, shape: shapeText(bl) };
   }
   // percent bars of the element shapes over the computations of the selected run and of each n (all q)
@@ -291,6 +295,7 @@
     : `did not finish (stopped after ${(s.kernel || []).length} kernel computations${(s.kernel || []).length ? ", kernel dimension " + s.kernel[s.kernel.length - 1] : ""})`);
   function exitReason(s) {
     if (s.gcd_exit) return "gcd test: none exist";
+    if (s.meataxe_fallback) return "MeatAxe fallback";
     if (s.path === "single generator") return "one-generator formula";
     const k = s.kernel || [];
     const last = k.length ? k[k.length - 1] : null;
@@ -299,8 +304,8 @@
     if ((s.verify || []).includes("verified")) return "early exit, verified";
     return "all n vectors used";
   }
-  const EXIT_ORDER = ["gcd test: none exist", "kernel became 0", "kernel dimension 1", "early exit, verified", "all n vectors used", "one-generator formula"];
-  const EXIT_COLORS = ["--series-1", "--series-3", "--series-2", "--series-4", "--series-8", "--series-7"];
+  const EXIT_ORDER = ["gcd test: none exist", "kernel became 0", "kernel dimension 1", "early exit, verified", "all n vectors used", "one-generator formula", "MeatAxe fallback"];
+  const EXIT_COLORS = ["--series-1", "--series-3", "--series-2", "--series-4", "--series-8", "--series-7", "--ph-mtx-irr"];
 
   // ------------------------------------------------------------------ data model
   // ------------------------------------------------------------------ timeouts
@@ -371,9 +376,25 @@
   // (./run.py --deprecate): it stays selectable but is never picked by default
   const runOf = (v) => v.run || v.runs[v.runs.length - 1] || "";
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const runLabel = (st) => {   // "20261203-222134" -> "3 Dec 2026 22:21"
+  // A run's stamp (results/run-STAMP.json) is taken when the run ENDS; its start is meta.date
+  // (run_date of its versions, date in BENCH_RUNS). Labels show both: "4 Dec 2026 16:34–17:41".
+  let RUN_START = null;
+  const runStart = (st) => {
+    if (!RUN_START) {
+      RUN_START = {};
+      for (const r of window.BENCH_RUNS || []) if (r.date) RUN_START[r.id] = r.date;
+      for (const v of VERSIONS || []) if (v.run && v.run_date) RUN_START[v.run] = v.run_date;
+    }
+    return RUN_START[st] || null;
+  };
+  const runLabel = (st) => {   // "20261203-222134" (end) -> "3 Dec 2026 19:58–22:21"
     const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(st || "");
-    return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]} ${m[4]}:${m[5]}` : st || "?";
+    if (!m) return st || "?";
+    const end = `${m[4]}:${m[5]}`;
+    const s = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(runStart(st) || "");
+    if (!s) return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ended ${end}`;
+    const sameDay = s[1] === m[1] && s[2] === m[2] && s[3] === m[3];
+    return `${+s[3]} ${MONTHS[+s[2] - 1]} ${s[1]} ${s[4]}:${s[5]}–${sameDay ? "" : `${+m[3]} ${MONTHS[+m[2] - 1]} `}${end}`;
   };
   const vLabel = (v) => (v ? `${v.name} · ${v.commit.slice(0, 7)}${v.dirty ? "+dirty" : ""} · run ${runLabel(runOf(v))}${v.deprecated ? " (deprecated)" : ""}` : "–");
   const lastRun = runOf;
@@ -400,12 +421,20 @@
     NEWN = shortName(NEWV);
     OLDN = shortName(OLDV);
     if (OLDV === NEWV) OLDN += " (same run)";
-    else if (OLDV) {
-      // newer/older: by the time of the run, within one run by the commit date (master is the older code)
-      const age = (v) => runOf(v) + "|" + (v.commit_date || "");
-      const newer = age(NEWV) >= age(OLDV);
-      NEWN += newer ? " (newer)" : " (older)";
-      OLDN += newer ? " (older)" : " (newer)";
+    else if (OLDV && OLDV.role === NEWV.role) {
+      // two versions of the same code line: newer/older by the code (commit date); the same commit
+      // twice: by the run. Master vs the new code needs no suffix (a separate baseline run of master
+      // often happens after the new code's run, and "master (newer)" read as newer code).
+      if (OLDV.commit === NEWV.commit) {
+        const later = runOf(NEWV) >= runOf(OLDV);
+        NEWN += later ? " (later run)" : " (earlier run)";
+        OLDN += later ? " (earlier run)" : " (later run)";
+      } else {
+        const age = (v) => (v.commit_date || "") + "|" + runOf(v);
+        const newer = age(NEWV) >= age(OLDV);
+        NEWN += newer ? " (newer)" : " (older)";
+        OLDN += newer ? " (older)" : " (newer)";
+      }
     }
     OLD_IS_MASTER = !OLDV || OLDV.role === "master";
     OLD_PH = OLD_IS_MASTER ? MASTER_PH : BRANCH_PH;
@@ -743,6 +772,7 @@
     "kernel dimension 1": "the solution space shrank to dimension 1; its basis vector is built and checked",
     "early exit, verified": "the kernel dimension stopped shrinking, the solver built a candidate answer and the check accepted it",
     "all n vectors used": "the kernel kept shrinking (or checks were rejected) until all n random vectors were used, so no early exit happened",
+    "MeatAxe fallback": "no good enough element was found, so the space was computed by MTX.BasisModuleHomomorphisms instead of the solver",
     "one-generator formula": "with a single generator the intertwiners come from a direct formula, no random vectors needed",
   };
   const HELP = {
@@ -1641,10 +1671,12 @@
   }
 
   function renderExplorer() {
-    if (!state.x) state.x = { suite: "preserved", fam: FAMS[0] || (CASES[0] ? CASES[0] : ""), pn: null, pq: null };
+    if (!state.x) state.x = { suite: FAMS.length || !CASES.length ? "preserved" : "intertwiners", fam: FAMS[0] || CASES[0] || "", pn: null, pq: null };
     const x = state.x;
-    if (x.suite === "intertwiners" && !CASES.includes(x.fam)) x.fam = CASES[0];
-    if (x.suite === "preserved" && !FAMS.includes(x.fam) && !x.fam.startsWith("named:")) x.fam = FAMS[0];
+    // a selection without PreservedForms cases (e.g. a master run of the MeatAxe baseline only)
+    if (x.suite === "preserved" && !FAMS.length && !NAMED.length && CASES.length) x.suite = "intertwiners";
+    if (x.suite === "intertwiners" && !CASES.includes(x.fam)) x.fam = CASES[0] || "";
+    if (x.suite === "preserved" && !FAMS.includes(x.fam) && !(x.fam || "").startsWith("named:")) x.fam = FAMS[0] || "";
     for (const b of $("x-suite").querySelectorAll("button")) b.classList.toggle("active", b.dataset.v === x.suite);
     const named = x.suite === "preserved" && x.fam.startsWith("named:");
     // family / case select
@@ -2256,7 +2288,7 @@
   const vName = vLabel;
   const vShort = (v) => `${v.name.length > 14 ? v.name.slice(0, 13) + "…" : v.name} ${v.commit.slice(0, 7)}${v.dirty ? "+" : ""} ${runLabel(runOf(v)).replace(/^(\d+ \w+) \d{4}/, "$1")}${v.deprecated ? " (depr.)" : ""}`;
   const phUs = (ph) => { const o = {}; for (const k in ph || {}) o[k] = ph[k] * 1e3; return o; };   // µs -> ns for PH[k].f
-  const SHORT = { scalars: "scalars", cyclic: "cyclic el.", setup: "Frobenius", cond: "conditions", nullspace: "nullspaces", verify: "verify", filter: "filter", m_irr: "MTX irred.", m_hom: "MTX hom.", m_inv: "extraction", m_quad: "quadratic", other: "other" };
+  const SHORT = { scalars: "scalars", cyclic: "cyclic el.", setup: "Frobenius", cond: "conditions", nullspace: "nullspaces", verify: "verify", filter: "filter", fallback: "MTX fallback", m_irr: "MTX irred.", m_hom: "MTX hom.", m_inv: "extraction", m_quad: "quadratic", other: "other" };
   const resMap = (v) => v._map || (v._map = new Map(v.results.map((r) => [r.k, r])));
   const famOfKey = (k) => k.split("|")[1];
 
@@ -2355,6 +2387,9 @@
     const famSort = (a, b) => { const L = pres ? FAMS : CASES; const ia = L.indexOf(a), ib = L.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); };
     const sortVals = (d, vals) => (d === "family" ? vals.sort(famSort) : vals.sort(byNum));
     const bi = R.vs.indexOf(R.pairBase);
+    // the line charts show the new-code versions only: master is the baseline (the 1× line), not a run
+    // of the code being tracked; vi = their indices in R.vs, a point's x is its position in vi
+    const vi = R.vs.map((_, i) => i).filter((i) => R.vs[i].role !== "master");
     const geo = (xs, i) => geomean(xs.filter((x) => x.timed).map((x) => R.ratio(x, i)));
     const allMain = sortVals(main, uniq(R.cases.map(mainOf).filter((c) => c != null)));
     // only values with comparable cases (all ticked versions finished with the same result)
@@ -2373,24 +2408,24 @@
       const toCnt = (i) => xs.filter((x) => x.recs[i].to).length;
       let series;
       if (!sub) {
-        const pts = R.vs.map((v, i) => {
-          const sr = sameRun(v, pre), rr = xs.map((x) => sr.get(x.k)).filter((y) => y != null);
-          return { i, g: geo(xs, i), ref: geomean(rr), nRef: rr.length, to: toCnt(i) };
+        const pts = vi.map((i, x) => {
+          const sr = sameRun(R.vs[i], pre), rr = xs.map((c) => sr.get(c.k)).filter((y) => y != null);
+          return { x, g: geo(xs, i), ref: geomean(rr), nRef: rr.length, to: toCnt(i) };
         });
         series = [
           { name: `vs ${vShort(R.base)}`, color: css("--series-1"),
-            points: pts.map((q) => ({ x: q.i, y: q.g, timeout: q.to > 0 && q.g == null, hollow: R.vs[q.i].role === "master", note: q.to ? `${q.to} timeout(s) among this version's cases` : null })).filter((q) => q.y || q.timeout) },
+            points: pts.map((q) => ({ x: q.x, y: q.g, timeout: q.to > 0 && q.g == null, note: q.to ? `${q.to} timeout(s) among this version's cases` : null })).filter((q) => q.y || q.timeout) },
           { name: `vs ${pres ? "master" : "MeatAxe"}, own run`, color: css("--series-1"), dash: true,
-            points: pts.filter((q) => q.ref).map((q) => ({ x: q.i, y: q.ref, note: `own run: ${q.nRef} cases` })) },
+            points: pts.filter((q) => q.ref).map((q) => ({ x: q.x, y: q.ref, note: `own run: ${q.nRef} cases` })) },
         ];
       } else {
         series = subs.map((sv) => {
           const ys = xs.filter((x) => subDef[1](x) === sv);
           return { name: `${sub === "family" ? "" : subDef[0] + " = "}${sv}`, color: subColor[sv],
-            points: R.vs.map((v, i) => ({ x: i, y: geo(ys, i), hollow: v.role === "master" })).filter((p) => p.y) };
+            points: vi.map((i, x) => ({ x, y: geo(ys, i) })).filter((p) => p.y) };
         }).filter((s) => s.points.length);
       }
-      return { c, n: xs.length, nt: ts.length, series, timeouts: R.vs.some((_, i) => toCnt(i) > 0) };
+      return { c, n: xs.length, nt: ts.length, series, timeouts: vi.some((i) => toCnt(i) > 0) };
     }).filter((ch) => ch.series.some((s) => s.points.length));   // e.g. named groups have no n or q
     const allY = charts.flatMap((ch) => ch.series.flatMap((s) => s.points.map((p) => p.y))).filter((y) => y && isFinite(y));
     const lo = Math.min(1, ...allY), hi = Math.max(1, ...allY);
@@ -2402,7 +2437,7 @@
     box.appendChild(el("h3", { class: "section-sub", text: `${suiteName}: by ${dims.map((d) => dimDefs[d][0]).join(" and ")}` }));
     box.appendChild(el("p", { class: "lead", text: `Speed-up against the baseline ${vShort(R.base)}${pres ? "" : " (for master: its MeatAxe times)"}, versions in the order of the runs, all charts on the same scale. ${sub
       ? `One chart per ${mainName}, one line per ${subDef[0]}${sub === "family" ? "" : " (light: small, dark: large)"}.`
-      : `Solid: against the baseline. Dashed: against ${pres ? "master" : "the MeatAxe"} timed in the version's own run (not affected by the machine's speed on the day; missing for --versions branch runs).`} Geometric means over the cases every ticked version finished with the same result; hollow points: master${pres ? "" : " (the MeatAxe)"}. Hover for the numbers.` }));
+      : `Solid: against the baseline. Dashed: against ${pres ? "master" : "the MeatAxe"} timed in the version's own run (not affected by the machine's speed on the day; missing for --versions branch runs).`} Geometric means over the cases every ticked version finished with the same result. Only the new-code versions are drawn; the baseline is the 1× line. Hover for the numbers.` }));
     const lg = el("div");
     box.appendChild(lg);
     Charts.legend(lg, sub ? subs.map((sv) => ({ label: `${sub === "family" ? "" : subDef[0] + " = "}${sv}`, color: subColor[sv], shape: "line" }))
@@ -2427,8 +2462,8 @@
     });
     charts.forEach((ch, j) => Charts.lines(boxes[j], {
       ylog: true, height: 190, yMin, yMax, yTicks, yFormat: fmtRatio, tipFormat: fmtRatio, refY: 1, noLegend: true, emptyText: "No comparable case.",
-      xValues: R.vs.map((_, i) => i), xFormat: (i) => (R.vs[i] ? (R.vs[i].role === "master" ? "master" : R.vs[i].commit.slice(0, 7)) : ""),
-      tipTitle: (i) => (R.vs[i] ? vName(R.vs[i]) : ""), series: ch.series,
+      xValues: vi.map((_, x) => x), xFormat: (x) => (R.vs[vi[x]] ? R.vs[vi[x]].commit.slice(0, 7) : ""),
+      tipTitle: (x) => (R.vs[vi[x]] ? vName(R.vs[vi[x]]) : ""), series: ch.series,
     }));
   }
 
@@ -2543,13 +2578,13 @@
     const card = (title, note, parent) => { const ch = el("div", { class: "chart" }); (parent || grid).appendChild(el("div", { class: "card" }, [el("h3", { text: title }), note ? el("p", { class: "note", text: note }) : null, ch])); return ch; };
     // create both cards before drawing: .grid.cols-2 is auto-fit, so a lone card spans the full width
     const barBox = card(`${pres ? "PreservedForms" : "MatrixIntertwiners"}: speed-up against ${R.refName}`, `Best first. Geometric mean over ${R.timed} common cases. `);
-    const timeBox = card("Over time", `Speed-up of each version in the order of the runs against the baseline ${R.base ? vShort(R.base) : ""} (solid; for MatrixIntertwiners master's MeatAxe), and against master / the MeatAxe of the version's own run (dashed).`);
+    const timeBox = card("Over time", `Speed-up of each version in the order of the runs against the baseline ${R.base ? vShort(R.base) : ""} (solid; for MatrixIntertwiners master's MeatAxe), and against master / the MeatAxe of the version's own run (dashed). The baseline is the 1× line.`);
     Charts.ratioBars(barBox, {
       items: rankStats.filter((s) => s.v !== R.base).map((s) => ({ label: vShort(s.v) + (s.reused ? " *" : ""), value: s.g, note: `${s.ratios.length} cases${s.reused ? "; MeatAxe reused from an earlier run" : ""}` })),
       goodLabel: R.mtx ? "faster than the MeatAxe →" : "faster than baseline →", badLabel: "← slower", colorGood: css("--div-b4"), colorBad: css("--div-r4"), left: 215,
     });
     // over time: one point per version in the order the runs happened, both suites
-    const chrono = shown;
+    const chrono = shown.filter((v) => v.role !== "master");   // master is the baseline (1×), not a point
     const series = SUITES.map(([p2, nm], j) => ({ name: nm, color: css(j ? "--series-2" : "--series-1"),
       points: chrono.map((v, i) => { const s = statOf(p2, v); return s && s.g ? { x: i, y: s.g, hollow: !!s.reused } : null; }).filter(Boolean) }));
     series[0].name = "PreservedForms vs baseline"; series[1].name = "MatrixIntertwiners vs baseline";
@@ -2557,7 +2592,7 @@
       points: chrono.map((v, i) => { const s = statOf(p2, v); return s && s.refG ? { x: i, y: s.refG } : null; }).filter(Boolean) }));
     Charts.lines(timeBox, {
       ylog: true, xTitle: "version (oldest run first)", yTitle: "speed-up", series: [...series, ...refSeries], xValues: chrono.map((_, i) => i),
-      xFormat: (i) => (chrono[i] ? (chrono[i].role === "master" ? "master" : chrono[i].commit.slice(0, 7)) : ""), tipTitle: (i) => (chrono[i] ? vName(chrono[i]) : ""),
+      xFormat: (i) => (chrono[i] ? chrono[i].commit.slice(0, 7) : ""), tipTitle: (i) => (chrono[i] ? vName(chrono[i]) : ""),
       tipFormat: fmtRatio, yFormat: fmtRatio, refY: 1, refLabel: "1×",
     });
 
