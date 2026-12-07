@@ -476,6 +476,8 @@ def compact_result(r):
          "n": r.get("n"), "q": r.get("q")}
     if r.get("timeout") or r.get("error"):
         c["to"] = 1
+        if r.get("timeout") and r.get("timeout_s"):   # the time limit: a timeout counts with it in speed-ups
+            c["tl"] = r["timeout_s"]
         if r["mode"] == "intertwiners" and r["version"] == "master":   # the MeatAxe ran out of time
             c["mtx"] = 1
         return c

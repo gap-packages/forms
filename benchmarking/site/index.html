@@ -40,7 +40,7 @@
     <div class="grid kpis" id="kpis"></div>
 
     <h2>Where is <span class="v-new">the new code</span> fast, and where is it slow?</h2>
-    <p class="lead">Speed-up factors, as geometric means over all cases with that value. Bars to the right mean the new version is faster.
+    <p class="lead">Speed-up factors, as geometric means over all cases with that value. Bars to the right mean the new version is faster. A case where one version ran out of time counts with the time limit as that version's time, a bound (shown as ≥ or ≤); cases where both ran out of time are left out.
       <b>PreservedForms</b>: <span class="v-old">old</span> time / <span class="v-new">new</span> time. <b>MatrixIntertwiners</b> (of <span class="v-new">new</span>): <span class="int-ref">MeatAxe</span> time / <span class="int-new">MatrixIntertwiners</span> time.</p>
     <div class="grid cols-2">
       <div class="card"><h3>PreservedForms: speed-up by field size q</h3><div class="chart" id="ov-p-q"></div></div>
@@ -69,7 +69,7 @@
   <!-- ============================================================ PRESERVEDFORMS OVERVIEW -->
   <section class="tab" id="tab-pres">
     <h2>PreservedForms: <span class="v-new">new</span> against <span class="v-old">old</span>, all group families</h2>
-    <p class="lead">Speed-up = <span class="v-old">old</span> time / <span class="v-new">new</span> time per case. The averages are geometric means over the cases where both versions return the same forms, so every case counts once: a few very large cases with a big speed-up move them little, though they dominate the total time.
+    <p class="lead">Speed-up = <span class="v-old">old</span> time / <span class="v-new">new</span> time per case. The averages are geometric means over the cases where both versions return the same forms (or one of them ran out of time), so every case counts once: a few very large cases with a big speed-up move them little, though they dominate the total time.
       Click a table row to expand it; click any listed run, or a heatmap cell (its slowest case), to open it in the case explorer.</p>
     <div class="table-wrap" id="sum-pres"></div>
     <div class="grid cols-2" style="margin-top:14px">
@@ -93,7 +93,7 @@
   <!-- ============================================================ MATRIXINTERTWINERS OVERVIEW -->
   <section class="tab" id="tab-int">
     <h2><span class="int-new">MatrixIntertwiners</span> against <span class="int-ref">the MeatAxe</span>, all input cases</h2>
-    <p class="lead">Speed-up = <span class="int-ref">MeatAxe</span> time<span class="if-int-mtx"> (MTX.BasisModuleHomomorphisms)</span> / <span class="int-new">MatrixIntertwiners</span> time per input; the averages are geometric means, so every input counts once.
+    <p class="lead">Speed-up = <span class="int-ref">MeatAxe</span> time<span class="if-int-mtx"> (MTX.BasisModuleHomomorphisms)</span> / <span class="int-new">MatrixIntertwiners</span> time per input; the averages are geometric means, so every input counts once. A case where one version ran out of time counts with the time limit as that version's time, a bound (shown as ≥ or ≤); cases where both ran out of time are left out.
       Click a table row to expand it; click any listed run, or a heatmap cell (its slowest case), to open it in the case explorer.</p>
     <div class="table-wrap" id="sum-int"></div>
     <div class="grid cols-2" style="margin-top:14px">

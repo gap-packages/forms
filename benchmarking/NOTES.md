@@ -267,3 +267,29 @@ Parse with esprima, check for undeclared identifiers, and run app.js in V8 (py_m
 small fake DOM that clicks every tab and row. Those scripts lived in a session scratch folder and are
 gone; rewrite them if needed (the fake DOM needs createElement / createElementNS, getElementById,
 querySelectorAll, classList, dataset, addEventListener + fire).
+
+## Different results are never compared (7 Dec 2026, user's request)
+
+A PreservedForms pair whose versions both finished with different results (`p.diff`: status
+more / fewer / invalid, e.g. master returns no forms for a reducible group) has no speed-up
+(`p.speedup = null`), and the old version's time is not shown as a reference: explorer summary and
+tooltips say "not compared (different result)" (`oldTimeText`), the explorer's phase chart leaves
+out the old version's bar, the named-groups table shows "–". Only "All results" keeps the raw
+times (with the status column). MatrixIntertwiners: an input whose result differs from the
+reference (`x.ok === false`) has no speed-up either.
+
+## Timeouts in speed-ups (7 Dec 2026, user's request)
+
+A version that ran out of time counts with its time limit as its time (`limitMs`, history `tl`);
+the speed-up is then a bound (`x.bound` ">=" if the old version / reference timed out, "<=" if
+the new one did), shown with ≥ / ≤ (`spText`). All speed-up averages use `inSp` (same result, or
+one side timed out). Left out: both sides timed out (nothing known), `not_run` (never measured), a
+PreservedForms pair where the new version timed out and the old one finished without forms
+(e.g. master on a reducible group: different task). Median times and phase charts use finished
+cases only (Compare tab: `allFin`). Compare tab: a case is timed if every ticked version finished or
+timed out, at least one finished and the finished ones agree; a version and the baseline both timed
+out gives no ratio (`ratio` → null). run.py exports `tl` (timeout_s) on history timeout records.
+
+"All results" columns (7 Dec 2026): headers explain themselves on hover (`COL_HELP`, `withColHelp`);
+MatrixIntertwiners shows "Frobenius blocks of g / h" (counts) and the sizes of g and of h in words
+(`sizesWords`: "128, 128", "64 blocks of size 2"), and marks the MeatAxe fallback.

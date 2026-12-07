@@ -452,7 +452,7 @@ end;
 # The other dirction of this also seems to be true. i.e. there is not intertwiner implies gcd = 1...
 # This result might also be usefull when trying to compute all scalars of forms (including degenerate forms). Another result in that direction is that for a cyclic matrix g the matrix intertwiners are polynomials in g. This is proven in "Cyclic Matrices Over Finite Fields" by Peter Neumann and Cheryl Praeger
 FORMS_FindCyclicElement := function(cent_rec)
-    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip;
+    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip, stagnation, stagnation_max;
 
     if cent_rec.d = 1 then
         ## should never happen, always run special case made for cyclic case.
@@ -469,12 +469,19 @@ FORMS_FindCyclicElement := function(cent_rec)
 
     best_length := infinity; ## start at "infinity"
 
+    # no improvements after stagnation_max elements => exit the loop to not waste time
+    stagnation := 0;
+    stagnation_max := 3;
+
     # do copy and not override knows As/Bs. 
     # TODO. for now the known lists are always the length of the number of given generators. It might also be good to in the beginning add a few extra to the list...?
     known_As := ShallowCopy(cent_rec.As);
     known_Bs := ShallowCopy(cent_rec.Bs);
-    
     for r in [1..runs_max] do
+        if stagnation >= stagnation_max then
+            break;
+        fi;
+        stagnation := stagnation + 1;
         do_not_use := false;
         i := PseudoRandom([1..cent_rec.d]);
         interval := [1..cent_rec.d];
@@ -508,7 +515,7 @@ FORMS_FindCyclicElement := function(cent_rec)
             return false;
         end;
 
-        # compute the gcd condition on the first few runs, instead of rejecting early.. TODO: also 6 is a random number i chose..
+        # compute the gcd condition on the first few runs, instead of rejecting early.. TODO: also 6 is a random number i chose.. TODO: use this in forms computation to also narrow down scalars.
         if r < 6 then
             g := op(known_As[i],known_As[j]);
             h := op(known_Bs[i], known_Bs[j]);
@@ -566,6 +573,7 @@ FORMS_FindCyclicElement := function(cent_rec)
             cent_rec.frob_g := frob_g;
             cent_rec.frob_h := frob_h;
             best_length := s;
+            stagnation := 0;
         fi;
         # TODO: maybe make this exit a bit more forgiving, dont just exit early on two cyclic matrices but rather two matrices with very few blocks. This should probably be an equation in n and r?
         if s = 2 then

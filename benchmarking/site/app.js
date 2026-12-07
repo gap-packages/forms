@@ -89,6 +89,15 @@
     return e;
   };
   const msOf = (r) => (r && r.totals_ns && r.totals_ns.length ? median(r.totals_ns) / 1e6 : null);
+  // Timeouts in speed-ups (7 Dec 2026): a version that ran out of time counts with the time limit as
+  // its time, a bound on the true time, so the speed-up is a bound too (bound ">=": the old version /
+  // the reference timed out, the true speed-up is at least this; "<=": the new version timed out).
+  // Cases where both sides timed out say nothing and stay out, as do cases skipped after a smaller n
+  // timed out (not_run: never measured).
+  const limitMs = (r) => (r && r.timeout && !r.not_run && r.timeout_s ? r.timeout_s * 1000 : null);
+  const boundMark = (x) => (x && x.bound === ">=" ? "≥ " : x && x.bound === "<=" ? "≤ " : "");
+  const spText = (x) => (x && x.speedup ? boundMark(x) + fmtRatio(x.speedup) : "–");
+  const inSp = (x) => !!(x.inSp);
   const qLabel = (q) => String(q);
 
   function luminance(hex) {
@@ -183,6 +192,8 @@
 
   // Frobenius block sizes [[size, count], ...] (largest first) as "33 + 31×1"; runs before 4 Dec 2026 have no sizes
   const sizesText = (sz) => (sz && sz.length ? sz.map(([d, c]) => (c === 1 ? String(d) : `${c}×${d}`)).join(" + ") : "");
+  // the same in words, for tables: "128, 128" / "64 blocks of size 2" / "33, 31 blocks of size 1"
+  const sizesWords = (sz) => (sz && sz.length ? sz.map(([d, c]) => (c <= 2 ? Array(c).fill(String(d)).join(", ") : `${c} blocks of size ${d}`)).join(", ") : "");
   const blocksOf = (n, sz) => (n == null ? "?" : n + (sz && sz.length && !(n === 1) ? ` (${sizesText(sz)})` : ""));
   // The Frobenius block sizes of an element, as far as the run recorded them: { sizes: [...], rest: null |
   // {count, total} }. Runs from 4 Dec 2026 on store all sizes (g_sizes); before, only the number of
@@ -473,7 +484,6 @@
       p.q = (b && b.q) || (m && m.q) || p.pq;
       p.bms = msOf(b); p.mms = msOf(m);
       p.btimeout = !!(b && (b.timeout || b.error)); p.mtimeout = !!(m && (m.timeout || m.error));
-      p.speedup = p.bms && p.mms ? p.mms / p.bms : null;
       p.bforms = b && b.nforms != null ? b.nforms : null;
       p.mforms = m && m.nforms != null ? m.nforms : null;
       p.invalid = (b && b.forms_valid === false) || (m && m.forms_valid === false);
@@ -484,6 +494,17 @@
       else if (p.bforms < p.mforms) p.status = "fewer";
       else p.status = "ok";
       p.comparable = p.status === "ok";
+      // both finished, but with different results (e.g. master returns no forms for a reducible group):
+      // the old version's time measures a different task, so it is never compared or shown as a reference
+      p.diff = ["more", "fewer", "invalid"].includes(p.status);
+      p.speedup = p.comparable && p.bms && p.mms ? p.mms / p.bms : null;
+      if (p.status === "timeout" && p.btimeout !== p.mtimeout) {
+        // one side ran out of time: its limit as its time. If the old version finished, it must have
+        // found forms (a finished master with no forms, e.g. on a reducible group, is a different result)
+        const bt = p.btimeout ? limitMs(b) : p.bms, mt = p.mtimeout ? limitMs(m) : p.mms;
+        if (bt && mt && (p.mtimeout || (p.mforms || 0) > 0)) { p.speedup = mt / bt; p.bound = p.mtimeout ? ">=" : "<="; }
+      }
+      p.inSp = !!p.speedup && (p.comparable || !!p.bound);
       p.solves = (b && b.run && b.run.solves) || [];
       p.label = p.fam === "named" ? p.pn : `${p.fam}  n=${p.n} q=${p.q}`;
       return p;
@@ -519,6 +540,14 @@
       x.speedup = x.mine && x.mtx ? x.mtx / x.mine : null;
       x.ok = x.timeout || r.check == null ? null : (r.check && (r.mtx_dim == null || r.dim === r.mtx_dim));
       if (INT_VS_OLD && x.ok !== false && !x.timeout && !x.reftimeout && x.ref.dim != null && r.dim != null && x.ref.dim !== r.dim) x.ok = false;
+      if (x.ok === false) x.speedup = null;   // a different (wrong) result is not timed against the reference
+      if (!x.speedup && x.ok !== false && x.timeout !== x.reftimeout) {
+        // one side ran out of time: its limit as its time (see limitMs)
+        const refLim = INT_VS_OLD ? limitMs(x.ref) : r.mtx_timeout_s ? r.mtx_timeout_s * 1000 : toCode(r) === "MeatAxe" ? limitMs(r) : null;
+        const a = x.timeout ? (toCode(r) === "MeatAxe" ? null : limitMs(r)) : x.mine, b = x.reftimeout ? refLim : x.mtx;
+        if (a && b) { x.speedup = b / a; x.bound = x.reftimeout ? ">=" : "<="; }
+      }
+      x.inSp = !!x.speedup && (x.ok === true || !!x.bound);
       x.solve = r.run && r.run.solves && r.run.solves[0];
       x.label = `${x.case}  n=${x.n} q=${x.q}`;
       return x;
@@ -600,7 +629,7 @@
       cell: (r, c) => {
         const ys = items.filter((x) => rowOf(x) === r.key && colOf(x) === c.key);
         if (!ys.length) return null;
-        const ok = ys.filter((x) => x.speedup && (x.ok === undefined ? x.comparable : x.ok));
+        const ok = ys.filter(inSp);
         const g = geomean(ok.map((x) => x.speedup));
         const to = ys.filter((x) => x.timeout || x.status === "timeout").length;
         // click: open the slowest case of the cell (a timeout counts as slowest) in the case explorer
@@ -610,7 +639,7 @@
         const tip = { title: `${r.key}, ${colTitle} = ${c.key}`, rows: [
           { label: "speed-up (geo. mean)", value: fmtRatio(g) },
           { label: "range", value: ok.length ? `${fmtRatio(Math.min(...ok.map((x) => x.speedup)))} – ${fmtRatio(Math.max(...ok.map((x) => x.speedup)))}` : "–" },
-          { label: "cases", value: `${ok.length} of ${ys.length}` }],
+          { label: "cases", value: `${ok.length} of ${ys.length}${ok.some((x) => x.bound) ? ` (${ok.filter((x) => x.bound).length} with a timeout, counted with the time limit)` : ""}` }],
           note: (to ? [`${to} timeout(s)`] : []).concat([`Click: open the slowest case here (${pick.label.replace(/\s+/g, " ")}) in the case explorer.`]) };
         const more = ys.filter((x) => x.status === "more");
         if (g == null && !to && more.length) {
@@ -983,7 +1012,7 @@
   }
 
   function summaryStats(items, timeKeys) {
-    const ok = items.filter((x) => x.speedup && (x.ok === undefined ? x.comparable : x.ok));
+    const ok = items.filter(inSp);
     const sp = ok.map((x) => x.speedup);
     const best = ok.length ? ok.reduce((a, b) => (b.speedup > a.speedup ? b : a)) : null;
     const worst = ok.length ? ok.reduce((a, b) => (b.speedup < a.speedup ? b : a)) : null;
@@ -994,7 +1023,9 @@
       wins: ok.filter((x) => x.speedup > 1).length,
       best, worst,
       // median times over the comparable cases only (a version that finds fewer forms is not timed against the other)
-      t1: median(ok.map((x) => x[timeKeys[0]]).filter((v) => v)), t2: median(ok.map((x) => x[timeKeys[1]]).filter((v) => v)),
+      // (finished cases only: a timeout has no time)
+      t1: median(ok.filter((x) => !x.bound).map((x) => x[timeKeys[0]]).filter((v) => v)), t2: median(ok.filter((x) => !x.bound).map((x) => x[timeKeys[1]]).filter((v) => v)),
+      nBound: ok.filter((x) => x.bound).length,
       cyc: solves.length ? Math.round((100 * solves.filter((s) => s.cyclic).length) / solves.length) + "%" : "–",
       cond: general.length ? (sum(general.map((s) => s.conditions)) / general.length).toFixed(1) : "–",
       maxCond: general.length ? Math.max(...general.map((s) => s.conditions)) : "–",
@@ -1005,11 +1036,11 @@
   const where = (x) => (x ? `n=${x.n}, q=${x.q}` : "");
 
   function renderOverview() {
-    const comp = GRID.filter((p) => p.comparable);
-    const allComp = PAIRS.filter((p) => p.comparable);
+    const comp = GRID.filter(inSp);   // speed-ups: same result, or one side timed out (bound)
+    const allComp = PAIRS.filter(inSp);
     const pg = geomean(allComp.map((p) => p.speedup));
     const pWins = allComp.filter((p) => p.speedup > 1).length;
-    const ints = INTS.filter((x) => x.speedup && x.ok);
+    const ints = INTS.filter(inSp);
     const ig = geomean(ints.map((x) => x.speedup));
     const iWins = ints.filter((x) => x.speedup > 1).length;
     const more = PAIRS.filter((p) => p.status === "more");
@@ -1034,9 +1065,9 @@
     const k = $("kpis");
     Charts.clear(k);
     k.appendChild(kpi(`PreservedForms speed-up vs ${OLDN}`, pg ? fmtRatio(pg) : "–",
-      `geometric mean over ${allComp.length} cases where both return the same forms; ${NEWN} is faster in ${allComp.length ? Math.round(100 * pWins / allComp.length) : 0}% of them`));
+      `geometric mean over ${allComp.length} cases where both return the same forms${allComp.some((p) => p.bound) ? ` (${allComp.filter((p) => p.bound).length} where one ran out of time, counted with the time limit)` : ""}; ${NEWN} is faster in ${allComp.length ? Math.round(100 * pWins / allComp.length) : 0}% of them`));
     k.appendChild(kpi(INT_VS_OLD ? `MatrixIntertwiners speed-up vs ${OLDN}` : "MatrixIntertwiners speed-up vs MeatAxe", ig ? fmtRatio(ig) : "–",
-      `geometric mean over ${ints.length} inputs; faster in ${ints.length ? Math.round(100 * iWins / ints.length) : 0}% of them`));
+      `geometric mean over ${ints.length} inputs${ints.some((x) => x.bound) ? ` (${ints.filter((x) => x.bound).length} where one side ran out of time, counted with the time limit)` : ""}; faster in ${ints.length ? Math.round(100 * iWins / ints.length) : 0}% of them`));
     k.appendChild(kpi(`Cases where ${NEWN} finds more forms`, String(more.length),
       `${OLD_IS_MASTER ? "mostly reducible groups, where master returns nothing. " : ""}Fewer forms than ${OLDN}: ${fewer.length}`,
       fewer.length ? ["bad", `${fewer.length} with fewer forms`] : ["good", `never fewer forms than ${OLDN}`]));
@@ -1151,11 +1182,13 @@
     return parts.length ? parts.join(", ") : "none";
   }
 
+  // the old version's time of a pair as shown next to the new one's: not for a different result
+  const oldTimeText = (p, extra) => (p.mtimeout ? toText(p.master) : p.diff ? "not compared (different result)" : fmtMs(p.mms) + (extra || ""));
   function pairTooltip(p) {
     const rows = [
       { label: NEWN, value: p.btimeout ? toText(p.branch) : fmtMs(p.bms), color: css("--series-1") },
-      { label: OLDN, value: p.mtimeout ? toText(p.master) : fmtMs(p.mms), color: css("--series-2") },
-      { label: "speed-up", value: fmtRatio(p.speedup) },
+      { label: OLDN, value: oldTimeText(p), color: css("--series-2") },
+      { label: "speed-up", value: spText(p) + (p.bound ? " (a timeout counted with the time limit)" : "") },
       { label: `forms (${NEWN})`, value: formsText(p.branch) },
       { label: `forms (${OLDN})`, value: formsText(p.master) },
     ];
@@ -1216,7 +1249,7 @@
     const rows = [
       { label: INTN, value: x.timeout ? "timeout" : fmtMs(x.mine), color: css("--series-1") },
       { label: REFN, value: x.reftimeout ? "timeout" : fmtMs(x.mtx), color: css("--series-2") },
-      { label: "speed-up", value: fmtRatio(x.speedup) },
+      { label: "speed-up", value: spText(x) + (x.bound ? " (a timeout counted with the time limit)" : "") },
       { label: "Hom dimension", value: x.r.dim != null ? String(x.r.dim) : "–" },
     ];
     const notes = [];
@@ -1499,8 +1532,8 @@
       { label: `time per phase (${NEWN})`, get: (r) => miniStack(r.shares, BRANCH_PH), title: "mean share of each algorithm step over the cases (each case counts once); hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `${NEWN} faster`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
-      { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : (r.more && !r.nok ? `${OLDN} finds fewer forms${OLD_IS_MASTER ? " (reducible)" : ""}` : "–") },
-      { label: "worst", get: (r) => r.worst ? `${fmtRatio(r.worst.speedup)} (${where(r.worst)})` : (r.more && !r.nok ? `${NEWN}: ${fmtMs(r.tmin)} – ${fmtMs(r.tmax)}` : "–") },
+      { label: "best", get: (r) => r.best ? `${spText(r.best)} (${where(r.best)})` : (r.more && !r.nok ? `${OLDN} finds fewer forms${OLD_IS_MASTER ? " (reducible)" : ""}` : "–") },
+      { label: "worst", get: (r) => r.worst ? `${spText(r.worst)} (${where(r.worst)})` : (r.more && !r.nok ? `${NEWN}: ${fmtMs(r.tmin)} – ${fmtMs(r.tmax)}` : "–") },
       { label: `median time ${NEWN}`, num: true, get: (r) => fmtMs(r.t1), title: "median over the comparable cases (same forms in both versions)" },
       { label: `median time ${OLDN}`, num: true, get: (r) => (!r.nok ? "not comparable" : fmtMs(r.t2)), title: "median over the comparable cases (same forms in both versions)" },
       { label: "cyclic found", num: true, get: (r) => r.cyc, title: "share of intertwiner computations that found a cyclic element" },
@@ -1589,8 +1622,8 @@
       { label: "time per phase", get: (r) => miniStack(r.shares, INT_PH), title: "mean share of each algorithm step over the cases (each case counts once); hover for numbers, click the row for more" },
       { label: "median", num: true, get: (r) => fmtRatio(r.med) },
       { label: `faster than ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => r.nok ? `${r.wins} of ${r.nok}` : "–" },
-      { label: "best", get: (r) => r.best ? `${fmtRatio(r.best.speedup)} (${where(r.best)})` : "–" },
-      { label: "worst", get: (r) => r.worst ? `${fmtRatio(r.worst.speedup)} (${where(r.worst)})` : "–" },
+      { label: "best", get: (r) => r.best ? `${spText(r.best)} (${where(r.best)})` : "–" },
+      { label: "worst", get: (r) => r.worst ? `${spText(r.worst)} (${where(r.worst)})` : "–" },
       { label: "median time", num: true, get: (r) => fmtMs(r.t1) },
       { label: `median ${INT_VS_OLD ? OLDN : "MTX"}`, num: true, get: (r) => fmtMs(r.t2) },
       { label: "Hom dim", get: (r) => (r.dim.length > 4 ? `${r.dim[0]} … ${r.dim[r.dim.length - 1]}` : r.dim.join(", ")) },
@@ -1720,7 +1753,7 @@
         cell: (r) => {
           const p = NAMED.find((y) => y.pn === r.key);
           const fill = divColor(p.speedup);
-          return { fill, text: fmtRatio(p.speedup), textColor: inkOn(fill), tooltip: pairTooltip(p), selected: cur === p, outline: p.status === "more" || p.status === "fewer", outlineColor: inkOn(fill), onClick: () => explorePair(p) };
+          return { fill, text: spText(p), textColor: inkOn(fill), tooltip: pairTooltip(p), selected: cur === p, outline: p.status === "more" || p.status === "fewer", outlineColor: inkOn(fill), onClick: () => explorePair(p) };
         },
       });
     } else {
@@ -1734,7 +1767,7 @@
           const click = () => { x.pn = it.pn; x.pq = it.pq; renderExplorer(); };
           if (it.timeout || it.status === "timeout") return { hatch: true, text: "T/O", tooltip: tip, onClick: click, selected: it === cur };
           const fill = divColor(it.speedup);
-          return { fill, text: fmtRatio(it.speedup), textColor: inkOn(fill), tooltip: tip, onClick: click, selected: it === cur,
+          return { fill, text: spText(it), textColor: inkOn(fill), tooltip: tip, onClick: click, selected: it === cur,
             outline: it.status === "more" || it.status === "fewer" || it.ok === false, outlineColor: it.status === "more" ? inkOn(fill) : css("--critical") };
         },
       });
@@ -1926,8 +1959,8 @@
     const reps = (r) => (r && r.totals_ns ? ` (runs: ${r.totals_ns.map((t) => fmtMs(t / 1e6)).join(", ")})` : "");
     exSummaryCard(p.label, [
       ["new version", el("span", {}, [el("b", { text: NEWN + ": " }), p.btimeout ? toText(p.branch) : fmtMs(p.bms) + reps(p.branch)])],
-      ["old version", el("span", {}, [el("b", { text: OLDN + ": " }), p.mtimeout ? toText(p.master) : fmtMs(p.mms) + reps(p.master)])],
-      ["speed-up", p.speedup ? (p.comparable ? ratioBadge(p.speedup) : fmtRatio(p.speedup) + " (not comparable: different results)") : "–"],
+      ["old version", el("span", {}, [el("b", { text: OLDN + ": " }), oldTimeText(p, reps(p.master))])],
+      ["speed-up", p.speedup ? (p.bound ? `${spText(p)} (${p.mtimeout ? OLDN : NEWN} ran out of time; counted with the time limit)` : ratioBadge(p.speedup)) : p.diff ? "– (different results: not comparable)" : "–"],
       ["n, q, generators", `${p.n}, ${p.q}, ${(p.branch || p.master || {}).ngens || "?"}`],
       ["forms found, new", formsText(p.branch) + (p.branch && p.branch.nforms_per_rep ? ` (per run: ${p.branch.nforms_per_rep.join(", ")})` : "")],
       ["forms found, old", formsText(p.master)],
@@ -1936,8 +1969,10 @@
     ]);
     // phases
     $("x-phase-note").textContent = "Time per phase on the same scale. Hover a segment for its time and share." +
+      (p.diff ? ` ${OLDN} is not shown: it returns a different result here, so its time is not comparable.` : "") +
       (bPart || mPart ? ` A bar marked "until stopped" is the repetition that ran into the time limit: its phases up to the kill (the last ${Math.max(bPart ? bPr.snapshot_age_s || 0 : 0, mPart ? mPr.snapshot_age_s || 0 : 0)} s booked to the phase that was running then).` : "");
-    const cats = [...runBars(p.branch, NEWN, BRANCH_PH), ...runBars(p.master, OLDN, OLD_PH)];
+    // the old version's bar only where it computed the same thing
+    const cats = [...runBars(p.branch, NEWN, BRANCH_PH), ...(p.diff ? [] : runBars(p.master, OLDN, OLD_PH))];
     const allKeys = uniq([...BRANCH_PH.filter((k) => k !== "other"), ...OLD_PH.filter((k) => k !== "other"), "other"]);
     Charts.stack($("x-phases"), { categories: cats, segments: segs(allKeys), value: (c, s) => c.ph[s.key] || 0, format: fmtMs, left: labelLeft(cats) });
     // steps
@@ -1972,7 +2007,7 @@
       [INTN, xi.timeout ? toText(r) : fmtMs(xi.mine) + reps(r.totals_ns)],
       INT_VS_OLD ? [OLDN, xi.reftimeout ? toText(o) : fmtMs(xi.mtx) + reps(o.totals_ns)] : null,
       [INT_VS_OLD ? "MeatAxe (check only)" : "MeatAxe", (xi.mtx ? fmtMs(xi.mtx) + reps(r.mtx_ns) : r.mtx_timeout_s ? `timeout (> ${r.mtx_timeout_s} s)` : "–") + (r.mtx_from ? ` · not rerun: GAP's code, result from run ${runLabel(r.mtx_from)} on the same input` : "")],
-      ["speed-up", xi.speedup ? ratioBadge(xi.speedup) : "–"],
+      ["speed-up", xi.speedup ? (xi.bound ? `${spText(xi)} (${xi.reftimeout ? REFN : INTN} ran out of time; counted with the time limit)` : ratioBadge(xi.speedup)) : "–"],
       ["n, q, generators", `${xi.n}, ${xi.q}, ${r.ngens || "?"}`],
       ["module", r.irreducible == null ? "–" : r.irreducible ? (r.abs_irreducible ? "absolutely irreducible" : "irreducible, not absolutely irreducible") : "reducible"],
       ["Hom dimension", r.dim != null ? `${r.dim} (MeatAxe: ${r.mtx_dim}${INT_VS_OLD ? `, ${OLDN}: ${o.dim != null ? o.dim : "–"}` : ""})` : "–"],
@@ -2058,7 +2093,7 @@
     Charts.clear(ci);
     for (const c of CASES) {
       const xs = INTS.filter((x) => x.case === c);
-      const ok = xs.filter((x) => x.speedup && x.ok);
+      const ok = xs.filter(inSp);
       const g = geomean(ok.map((x) => x.speedup));
       const solves = xs.map((x) => x.solve).filter(Boolean);
       const cyc = solves.filter((s) => s.cyclic).length;
@@ -2081,7 +2116,7 @@
     Charts.clear(cp);
     for (const f of FAMS) {
       const ps = GRID.filter((p) => p.fam === f);
-      const g = geomean(ps.filter((p) => p.comparable).map((p) => p.speedup));
+      const g = geomean(ps.filter(inSp).map((p) => p.speedup));
       const more = ps.filter((p) => p.status === "more").length;
       const solves = ps.flatMap((p) => p.solves);
       const cyc = solves.filter((s) => s.cyclic).length;
@@ -2109,7 +2144,7 @@
       tb.appendChild(el("tr", { class: "clickable", onclick: () => explorePair(p) }, [
         el("td", { text: p.pn }), el("td", { class: "num", text: String(p.n) }), el("td", { class: "num", text: String(p.q) }),
         el("td", { text: NAMED_INFO[p.pn] || "", style: "white-space:normal;min-width:260px" }),
-        el("td", { class: "num", text: p.btimeout ? "timeout" : fmtMs(p.bms) }), el("td", { class: "num", text: p.mtimeout ? "timeout" : fmtMs(p.mms) }),
+        el("td", { class: "num", text: p.btimeout ? "timeout" : fmtMs(p.bms) }), el("td", { class: "num", text: p.mtimeout ? "timeout" : p.diff ? "–" : fmtMs(p.mms), title: p.diff ? "different result: not compared" : "" }),
         el("td", {}, [diff]), el("td", { text: formsText(p.master) }),
         el("td", { text: p.solves.length ? p.solves.map((x) => (x.gcd_exit ? "gcd" : x.cyclic ? "yes" : `no (${blocksOf(x.g_blocks, x.g_sizes)} blocks)`)).join(", ") : "–" }),
         el("td", { class: "num", text: p.solves.length ? p.solves.map((x) => x.conditions).join(", ") : "–" }),
@@ -2123,7 +2158,7 @@
   // ------------------------------------------------------------------ all results table
   function tableRows() {
     if (state.tSuite === "preserved") {
-      const cols = ["family", "n", "q", `${NEWN} ms`, `${OLDN} ms`, "speed-up", "status", "timed out", `forms ${NEWN}`, `forms ${OLDN}`, "scalar combos", "solves", "cyclic", "conditions", "finished by"];
+      const cols = ["family", "n", "q", `${NEWN} ms`, `${OLDN} ms`, "speed-up", "status", "timed out", `forms ${NEWN}`, `forms ${OLDN}`, "scalar combinations", "intertwiner computations", "cyclic element found", "conditions", "finished by"];
       const list = state.tOnlyTO ? PAIRS.filter((p) => p.btimeout || p.mtimeout) : PAIRS;
       const rows = list.map((p) => [
         p.fam === "named" ? "named:" + p.pn : p.fam, p.n, p.q,
@@ -2131,12 +2166,12 @@
         p.btimeout && p.mtimeout ? `both (${toText(p.branch)} / ${toText(p.master)})` : p.btimeout ? `${NEWN}: ${toText(p.branch)}` : p.mtimeout ? `${OLDN}: ${toText(p.master)}` : "",
         formsText(p.branch), formsText(p.master),
         p.branch && p.branch.run ? p.branch.run.scalars.map((s) => s.kind[0] + ":" + s.combos).join(" ") : "",
-        p.solves.length, p.solves.map((s) => (s.gcd_exit ? "gcd" : s.cyclic ? "yes" : "no")).join(" "),
+        p.solves.length, p.solves.map((s) => (s.gcd_exit ? "gcd test" : s.cyclic ? "yes" : s.meataxe_fallback ? "no (MeatAxe)" : "no")).join(", "),
         p.solves.map((s) => s.conditions).join(" "), p.solves.map(exitReason).join("; "),
       ]);
       return { cols, rows, num: [1, 2, 3, 4, 5, 11], ms: [3, 4], ratio: [5], click: (i) => explorePair(list[i]) };
     }
-    const cols = ["case", "n", "q", INTN + " ms", REFN + " ms", "speed-up", "timed out", "Hom dim", "module", "cyclic", "blocks g", "block sizes g / h", "candidates", "vectors", "conditions", "finished by", "check"];
+    const cols = ["case", "n", "q", INTN + " ms", REFN + " ms", "speed-up", "timed out", "Hom dim", "module", "cyclic element found", "Frobenius blocks of g / h", "block sizes of g", "block sizes of h", "candidates", "vectors", "conditions", "finished by", "check"];
     const list = state.tOnlyTO ? INTS.filter((x) => x.timeout || x.reftimeout) : INTS;
     const rows = list.map((x) => {
       // a stopped case: the element of its last finished repetition, else what the stopped one recorded
@@ -2145,14 +2180,46 @@
       const refTO = INT_VS_OLD && x.reftimeout;
       return [x.case, x.n, x.q, x.timeout ? "timeout" : x.mine, x.reftimeout ? "timeout" : x.mtx, x.speedup,
         x.timeout && refTO ? `both (${toText(r)} / ${toText(x.ref)})` : x.timeout ? (INT_VS_OLD ? `${NEWN}: ` : "") + toText(r) : refTO ? `${OLDN}: ${toText(x.ref)}` : "", r.dim, r.irreducible == null ? "" : r.irreducible ? (r.abs_irreducible ? "abs. irred." : "irred.") : "reducible",
-        s ? (s.gcd_exit ? "gcd" : s.cyclic ? "yes" : s.g_blocks == null ? "still searching" : "no") : "", s ? (s.g_blocks != null ? s.g_blocks : s.best_g_blocks != null ? s.best_g_blocks : "") : "",
-        s && s.g_sizes ? `${sizesText(s.g_sizes)} / ${sizesText(s.h_sizes)}${s.g_blocks == null ? " (so far)" : ""}` : "",
+        s ? (s.gcd_exit ? "no element needed (gcd test)" : s.cyclic ? "yes" : s.g_blocks == null ? "still searching" : s.meataxe_fallback ? "no (MeatAxe fallback)" : "no") : "",
+        s ? (s.g_blocks != null ? `${s.g_blocks} / ${s.h_blocks}` : s.best_g_blocks != null ? `${s.best_g_blocks} / ${s.best_h_blocks != null ? s.best_h_blocks : "?"} (best so far)` : "") : "",
+        s && s.g_sizes ? sizesWords(s.g_sizes) + (s.g_blocks == null ? " (so far)" : "") : "",
+        s && s.h_sizes ? sizesWords(s.h_sizes) + (s.g_blocks == null ? " (so far)" : "") : "",
         s ? s.candidates || (s.cand_degs || []).length : "", s ? s.vectors : "", s ? s.conditions : "", s ? (s.g_blocks == null && !s.gcd_exit ? "did not finish" : exitReason(s)) : "",
         x.ok == null ? "" : x.ok ? "ok" : "WRONG"];
     });
-    return { cols, rows, num: [1, 2, 3, 4, 5, 7, 10, 12, 13, 14], ms: [3, 4], ratio: [5], click: (i) => exploreInt(list[i]) };
+    return { cols, rows, num: [1, 2, 3, 4, 5, 7, 13, 14, 15], ms: [3, 4], ratio: [5], click: (i) => exploreInt(list[i]) };
   }
 
+  // explanations of the "All results" columns (hover a header); version-named columns by their ending
+  const COL_HELP = {
+    "case": "The MatrixIntertwiners input family (see the Cases tab for how it is built).",
+    "family": "The group family (see the Cases tab for how it is built); named:… are fixed groups.",
+    "n": "Matrix dimension.", "q": "Field size.",
+    "speed-up": "Old (or reference) time / new time; above 1× the new code is faster. ≥ / ≤: one side ran out of time and counts with the time limit. Empty when the two return different results.",
+    "status": "ok: same forms; more / fewer: the new version finds more / fewer forms; timeout; invalid: a returned form failed the check.",
+    "timed out": "Which side ran out of time (or crashed), and in which code.",
+    "Hom dim": "Dimension of the intertwiner space Hom(As, Bs) that MatrixIntertwiners returned.",
+    "module": "Structure of the module of the As, as found by the MeatAxe (irreducible, absolutely irreducible, reducible).",
+    "cyclic element found": "Whether the search found an element whose Frobenius normal form has one block on both sides (the cheap case). In PreservedForms one entry per intertwiner computation.",
+    "Frobenius blocks of g / h": "Number of blocks in the Frobenius normal form of the element g the solver used for the As, and of the matching element h for the Bs. 1 / 1 = cyclic, the cheap case; more blocks make every condition wider. With the MeatAxe fallback: the best element that was tried.",
+    "block sizes of g": "Sizes of the Frobenius blocks of g (they add up to n). The largest is the degree of g's minimal polynomial. \"64 blocks of size 2\" means 64 blocks, each of size 2.",
+    "block sizes of h": "The same for h, the element used for the Bs.",
+    "candidates": "Elements tried (minimal polynomial computed) while searching for g and h.",
+    "vectors": "Random vectors the solver used before it stopped.",
+    "conditions": "Conditions = random vectors × generators: each is a polynomial evaluation and part of a nullspace computation. In PreservedForms one entry per intertwiner computation.",
+    "finished by": "How the solver stopped (hover a row's value in the case explorer for details).",
+    "check": "ok: the result intertwines and has the dimension the MeatAxe finds.",
+    "scalar combinations": "Possible scalar combinations per form kind (b: bilinear, h: hermitian); PreservedFormspace runs once per combination.",
+    "intertwiner computations": "How many intertwiner spaces PreservedForms computed for this group.",
+  };
+  function withColHelp(node, label) {
+    const h = COL_HELP[label] || (/ ms$/.test(label) ? `Median time of ${label.slice(0, -3)} in ms.` : /^forms /.test(label) ? `Forms ${label.slice(6)} returned.` : null);
+    if (!h) return node;
+    node.classList.add("has-help");
+    node.setAttribute("aria-description", h);
+    Charts.attachTooltip(node, () => ({ title: label, note: [h] }));
+    return node;
+  }
   function renderTable() {
     const box = $("t-table");
     Charts.clear(box);
@@ -2180,10 +2247,10 @@
       });
     }
     const t = el("table");
-    t.appendChild(el("thead", {}, el("tr", {}, T.cols.map((c, j) => el("th", {
+    t.appendChild(el("thead", {}, el("tr", {}, T.cols.map((c, j) => withColHelp(el("th", {
       class: (T.num.includes(j) ? "num " : "") + (state.tSort === j ? "sorted" + (state.tAsc ? " asc" : "") : ""), text: c,
       onclick: () => { if (state.tSort === j) state.tAsc = !state.tAsc; else { state.tSort = j; state.tAsc = true; } renderTable(); },
-    })))));
+    }), c)))));
     const tb = el("tbody");
     for (const i of idx.slice(0, 2000)) {
       const r = T.rows[i];
@@ -2285,6 +2352,8 @@
     }
   }
   const MIN_MS = 5;           // ignore cases faster than this in both versions (timer noise)
+  // a history record's time for speed-ups: its median, or for a timeout its time limit (tl, s)
+  const effT = (r) => (!r ? null : r.to ? (r.tl && !r.nr ? r.tl * 1000 : null) : r.t != null ? r.t : null);
   const vName = vLabel;
   const vShort = (v) => `${v.name.length > 14 ? v.name.slice(0, 13) + "…" : v.name} ${v.commit.slice(0, 7)}${v.dirty ? "+" : ""} ${runLabel(runOf(v)).replace(/^(\d+ \w+) \d{4}/, "$1")}${v.deprecated ? " (depr.)" : ""}`;
   const phUs = (ph) => { const o = {}; for (const k in ph || {}) o[k] = ph[k] * 1e3; return o; };   // µs -> ns for PH[k].f
@@ -2329,28 +2398,35 @@
       const recs = vs.map((v) => resMap(v).get(k));
       const [, fam, pn, pq] = k.split("|");
       const isNamed = fam === "named";
-      const fin = recs.every((r) => !r.to && r.t != null);
       const fs = recs.filter((r) => !r.to && r.f != null).map((r) => r.f);
       const maxF = fs.length ? Math.max(...fs) : null;
-      const timed = fin && new Set(recs.map((r) => r.f)).size === 1 && (!mtx || recs.every((r) => r.m)) &&
-        Math.max(...recs.map((r) => Math.max(r.t, mtx ? r.m : 0))) >= MIN_MS;
+      // timed: every version finished or ran out of time (counted with its time limit, see limitMs), at
+      // least one finished, and the finished ones agree; with a timeout, a finished PreservedForms version
+      // must have found forms (no forms, e.g. master on a reducible group, is a different result)
+      const fin = recs.filter((r) => !r.to && r.t != null);
+      const anyTO = recs.some((r) => r.to);
+      const timed = fin.length > 0 && recs.every((r) => effT(r) != null) && new Set(fin.map((r) => r.f)).size === 1 &&
+        (!anyTO || pre !== "p" || fin.every((r) => r.f > 0)) && Math.max(...recs.map((r) => effT(r))) >= MIN_MS;
       const r0 = recs.find((r) => r.n != null && r.q != null);   // timeout records may lack n, q
       const n = r0 ? r0.n : +pn, q = r0 ? r0.q : +pq;
-      return { k, recs, fam: isNamed ? "named" : fam, isNamed, pn: isNamed ? pn : +pn, pq: +pq, n, q, timed, maxF,
+      // allFin: every version finished (phase charts: a timeout has no phases)
+      return { k, recs, fam: isNamed ? "named" : fam, isNamed, pn: isNamed ? pn : +pn, pq: +pq, n, q, timed, allFin: timed && !anyTO, maxF,
         label: isNamed ? `${pn} (named group)` : `${fam}  n=${n} q=${q}` };
     });
     const bi = vs.indexOf(base);
-    const ratio = (c, i) => (mtx ? c.recs[i].m / c.recs[i].t : c.recs[bi].t / c.recs[i].t);
+    // null where both this version and the baseline ran out of time (nothing known)
+    const ratio = (c, i) => (c.recs[bi].to && c.recs[i].to && i !== bi ? null : effT(c.recs[bi]) / effT(c.recs[i]));
     const stats = vs.map((v, i) => {
       const timed = cases.filter((c) => c.timed);
-      const ratios = timed.map((c) => ratio(c, i));
+      const ratios = timed.map((c) => ratio(c, i)).filter((x) => x != null);
+      const nBound = timed.filter((c) => ratio(c, i) != null && (c.recs[i].to || c.recs[bi].to)).length;
       const reused = mtx ? cases.filter((c) => c.recs[i].mf).length : 0;
       // the reference measured in the same run as this version: master's PreservedForms (only where it
       // returns the same forms) or the MeatAxe; free of machine drift between runs
       const rs = [...sameRun(v, pre).values()];
       const refG = geomean(rs), refN = rs.length;
       const recs = cases.map((c) => c.recs[i]);
-      return { v, g: !mtx && i === bi ? 1 : geomean(ratios), ratios, nTimed: timed.length, reused,
+      return { v, g: !mtx && i === bi ? 1 : geomean(ratios), ratios, nTimed: timed.length, nBound, reused,
         mfFrom: mtx ? uniq(cases.map((c) => c.recs[i].mf).filter(Boolean)) : [],
         to: recs.filter((r) => r.to).length, bad: recs.filter((r) => r.bad).length,
         // all timeouts of this version in the suite, also on inputs another ticked version did not measure
@@ -2390,7 +2466,7 @@
     // the line charts show the new-code versions only: master is the baseline (the 1× line), not a run
     // of the code being tracked; vi = their indices in R.vs, a point's x is its position in vi
     const vi = R.vs.map((_, i) => i).filter((i) => R.vs[i].role !== "master");
-    const geo = (xs, i) => geomean(xs.filter((x) => x.timed).map((x) => R.ratio(x, i)));
+    const geo = (xs, i) => geomean(xs.filter((x) => x.timed).map((x) => R.ratio(x, i)).filter((y) => y != null));
     const allMain = sortVals(main, uniq(R.cases.map(mainOf).filter((c) => c != null)));
     // only values with comparable cases (all ticked versions finished with the same result)
     const mains = allMain.filter((c) => R.cases.some((x) => mainOf(x) === c && x.timed));
@@ -2523,7 +2599,7 @@
     t.appendChild(el("thead", {}, [
       el("tr", {}, h1.map(([h, span]) => el("th", { colspan: String(span), class: span > 1 ? "group" : "", text: h }))),
       el("tr", {}, [["show", "Include this version in the ranking and the charts."], ["#", "Rank by the selected suite."], ["", "Name, commit, commit message. +dirty: uncommitted lib/ changes."],
-        ["vs baseline", "Baseline time / version time, geometric mean over the common cases."],
+        ["vs baseline", "Baseline time / version time, geometric mean over the common cases. A timeout counts with the time limit as its time (a bound)."],
         ["vs master, own run", "Against master timed in the same benchmark run as this version, on the cases where master returns the same forms. Not affected by the machine being faster or slower on another day. Empty for runs made with --versions branch (no master in them)."],
         ["timeouts", "Timeouts or errors among the common cases; in brackets, if different, among all cases of this run."], ["fewer", "Common cases where this version returns fewer forms than another ticked version. Master returns nothing for reducible groups."], ["wrong", "Failed correctness checks among the common cases."],
         ["vs baseline", "Baseline time / version time over the common cases. With master as baseline this is the MeatAxe time of master's run / MatrixIntertwiners time."],
@@ -2577,7 +2653,7 @@
     box.appendChild(grid);
     const card = (title, note, parent) => { const ch = el("div", { class: "chart" }); (parent || grid).appendChild(el("div", { class: "card" }, [el("h3", { text: title }), note ? el("p", { class: "note", text: note }) : null, ch])); return ch; };
     // create both cards before drawing: .grid.cols-2 is auto-fit, so a lone card spans the full width
-    const barBox = card(`${pres ? "PreservedForms" : "MatrixIntertwiners"}: speed-up against ${R.refName}`, `Best first. Geometric mean over ${R.timed} common cases. `);
+    const barBox = card(`${pres ? "PreservedForms" : "MatrixIntertwiners"}: speed-up against ${R.refName}`, `Best first. Geometric mean over ${R.timed} common cases; a version that ran out of time counts with the time limit (a bound), cases where both it and the baseline ran out are left out. `);
     const timeBox = card("Over time", `Speed-up of each version in the order of the runs against the baseline ${R.base ? vShort(R.base) : ""} (solid; for MatrixIntertwiners master's MeatAxe), and against master / the MeatAxe of the version's own run (dashed). The baseline is the 1× line.`);
     Charts.ratioBars(barBox, {
       items: rankStats.filter((s) => s.v !== R.base).map((s) => ({ label: vShort(s.v) + (s.reused ? " *" : ""), value: s.g, note: `${s.ratios.length} cases${s.reused ? "; MeatAxe reused from an earlier run" : ""}` })),
@@ -2633,13 +2709,13 @@
       return o;
     };
     const phCats = R.vs.map((v, i) => {
-      const phs = R.cases.filter((c) => c.timed && (c.recs[i].ph || c.recs[i].mtx)).map((c) => casePh(c.recs[i]));
+      const phs = R.cases.filter((c) => c.allFin && (c.recs[i].ph || c.recs[i].mtx)).map((c) => casePh(c.recs[i]));
       const o = {};
       for (const k of keys) o[k] = sum(phs.map((ph) => ph[k]));
       const sh = shareStats(phs, keys);
       return { key: v.id, label: vShort(v), ph: o, all: sum(keys.map((k) => o[k])), sh, note: () => (sh ? sumNote(visStats(sh)) : "") };
     });
-    const totBox = card("Total time per step", `Summed over the ${R.timed} common cases, in the order of the runs, so the largest cases dominate. Hover a bar for the numbers.`, tg);
+    const totBox = card("Total time per step", `Summed over the ${R.cases.filter((c) => c.allFin).length} common cases all versions finished, in the order of the runs, so the largest cases dominate. Hover a bar for the numbers.`, tg);
     const shareBox = card("Share per step", "Mean of the per-case shares (each case counts once, like the speed-ups); after the bar: the median case's time.", tg);
     Charts.stack(totBox, {
       categories: phCats, segments: segs(keys), value: (c, s) => c.ph[s.key] || 0, timeLabel: "summed time", format: fmtMs, left: 215 });
