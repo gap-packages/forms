@@ -1,5 +1,10 @@
 This file describes changes in the Forms package.
 
+## Unreleased
+
+- Add methods for `ConformalOrthogonalGroup` and `ConformalUnitaryGroup` that
+  take a prescribed form; they need GAP 4.17 (#92)
+
 ## 1.3.0 (2026-05-17)
 
 - Add `ConformalSymplecticGroup` and some generalizations (#80, #86)
