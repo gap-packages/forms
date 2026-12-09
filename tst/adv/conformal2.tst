@@ -57,7 +57,9 @@ gap> for q in [ 2, 3, 4, 5, 7, 8, 9, 11, 13, 16, 25 ] do
 >            fi;
 >          fi;
 >          go:= GeneralOrthogonalGroup( e, d, q, permmat );
->          if not IsSubset( ConformalOrthogonalGroup( go ), go ) then
+>          if not ( IsSubset( ConformalOrthogonalGroup( go ), go ) and
+>                   is_equal( gg, ConformalOrthogonalGroup( e, d, q, go ) ) and
+>                   is_equal( gg, ConformalOrthogonalGroup( e, d, F, go ) ) ) then
 >            Error( "problem with CO(", e, ",", d, ",", q, ")" );
 >          fi;
 >        od;
@@ -88,11 +90,37 @@ gap> for q in [ 2, 3, 4, 5, 7, 8, 9 ] do
 >          Error( "problem with CU(", d, ",", q, ")" );
 >        fi;
 >        gu:= GeneralUnitaryGroup( d, q, permmat );
->        if not IsSubset( ConformalUnitaryGroup( gu ), gu ) then
+>        if not ( IsSubset( ConformalUnitaryGroup( gu ), gu ) and
+>                 is_equal( gg, ConformalUnitaryGroup( d, q, gu ) ) ) then
 >          Error( "problem with CU(", d, ",", q, ")" );
 >        fi;
 >      od;
 >    od;
+
+# A matrix over a field of non-square size defines a hermitian form
+# over the quadratic extension.
+gap> g:= ConformalUnitaryGroup( ImmutableMatrix( GF(3), IdentityMat( 3, GF(3) ) ) );;
+gap> Size( g ) = Size( ConformalUnitaryGroup( 3, 3 ) );
+true
+gap> InvariantSesquilinearFormUpToScalars( g ).matrix = IdentityMat( 3, GF(3) );
+true
+
+# Reject forms that do not fit.
+gap> stored:= InvariantQuadraticFormUpToScalars(
+>                 ConformalOrthogonalGroup( 3, 3 ) ).matrix;;
+gap> ConformalOrthogonalGroup( 3, 3, QuadraticFormByMatrix( stored, GF(9) ) );
+Error, the defining field of <form> does not fit to <gf>
+gap> stored:= InvariantQuadraticFormUpToScalars(
+>                 ConformalOrthogonalGroup( 1, 4, 3 ) ).matrix;;
+gap> ConformalOrthogonalGroup( -1, 4, 3, QuadraticFormByMatrix( stored, GF(3) ) );
+Error, canonical forms of <form> and <wanted> differ
+gap> stored:= InvariantSesquilinearFormUpToScalars(
+>                 ConformalUnitaryGroup( 3, 3 ) ).matrix;;
+gap> ConformalUnitaryGroup( 3, 3, HermitianFormByMatrix( stored, GF(81) ) );
+Error, the defining field of <form> does not fit to <q>
+gap> ConformalUnitaryGroup( 3, 3,
+>        HermitianFormByMatrix( DiagonalMat( [ 1, 1, 0 ] ) * Z(3)^0, GF(9) ) );
+Error, canonical forms of <form> and <wanted> differ
 
 ##
 gap> STOP_TEST( "Forms: conformal2.tst" );
