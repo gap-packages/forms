@@ -1,9 +1,11 @@
 This file describes changes in the Forms package.
 
-## Unreleased
+## 1.4.0 (2026-12-09)
 
 - Add methods for `ConformalOrthogonalGroup` and `ConformalUnitaryGroup` that
   take a prescribed form; they need GAP 4.17 (#92)
+- Fix `PossibleClassicalForms`, used by the recog package, which never ruled
+  out a form when both traces of a group element were nonzero (#88)
 
 ## 1.3.0 (2026-05-17)
 

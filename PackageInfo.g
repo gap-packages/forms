@@ -10,8 +10,8 @@
 SetPackageInfo( rec( 
   PackageName := "Forms", 
   Subtitle := "Sesquilinear and Quadratic",
-  Version := "1.3.0",
-  Date := "17/05/2026",
+  Version := "1.4.0",
+  Date := "09/12/2026",
   License := "GPL-2.0-or-later",
 
 SourceRepository := rec(
