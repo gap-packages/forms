@@ -104,6 +104,9 @@ gap> Size( g ) = Size( ConformalUnitaryGroup( 3, 3 ) );
 true
 gap> InvariantSesquilinearFormUpToScalars( g ).matrix = IdentityMat( 3, GF(3) );
 true
+gap> ConformalUnitaryGroup( IdentityMat( 3, AlgebraicExtension( GF(3),
+>        UnivariatePolynomial( GF(3), Z(3)^0 * [ 1, 0, 1 ], 1 ) ) ) );
+Error, the entries of <mat> must be internal finite field elements
 
 # Reject forms that do not fit.
 gap> stored:= InvariantQuadraticFormUpToScalars(

@@ -224,10 +224,15 @@ InstallMethod( ConformalUnitaryGroupCons,
   "matrix group for matrix of form",
   [ "IsMatrixGroup and IsFinite", "IsMatrixOrMatrixObj" ],
   function( filt, mat )
-  local q, form;
+  local F, q, form;
 
-  # Guess the intended field.
-  q:= Size( BaseDomain( mat ) );
+  # Guess the intended field, 'GF(q)' or 'GF(q^2)';
+  # it contains the entries of <mat> only for internal elements.
+  F:= BaseDomain( mat );
+  if not IsFFECollection( F ) then
+    Error( "the entries of <mat> must be internal finite field elements" );
+  fi;
+  q:= Size( F );
   if q = RootInt( q, 2 )^2 then
     form:= HermitianFormByMatrix( mat, GF(q) );
   else
