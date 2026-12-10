@@ -118,6 +118,9 @@ enhance <C>InvariantQuadraticForm</C>, <C>InvariantBilinearForm</C> and
 <C>InvariantSesquilinearForm</C> to also provide the field of definition.
 <P/>Version 1.3.0 adds <C>ConformalSymplecticGroup</C>, fixes a bug in <C>PreservedSesquilinearForms</C>
 and improves various internals to better work with matrix objects.
+<P/>Version 1.4.0 adds methods for <C>ConformalOrthogonalGroup</C> and
+<C>ConformalUnitaryGroup</C> that take a prescribed form (these need GAP 4.17),
+and fixes a bug in <C>PossibleClassicalForms</C>.
 </Section>
 <!-- ############################################################ -->
 
