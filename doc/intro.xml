@@ -70,58 +70,6 @@ of your browser to UTF-8.
 </List>
 </Section>
 
-<Section Label="release_notes">
-<Heading>Release notes</Heading>
-
-Version 1.2.1 of <Package>Forms</Package> contains some changed and extra
-functionality with relation to trivial forms. The changed and new functionality
-is described completely in Section <Ref Sect="trivialform"/>. We gratefully
-acknowledge the useful feedback of Alice Niemeyer. 
-<P/>
-In version 1.2.2 of <Package>Forms</Package> a minor bug, pointed out by John Bamberg, 
-in the code of <F>IsTotallyIsotropicSubspace</F> is repaired. On the occasion of the release
-of the first beta versions of GAP4r5, we changed the names of some global functions such that 
-a name clash becomes unlikely. Version 1.2.2 of <Package>Forms</Package> is compatible with GAP4r4 
-and GAP4r5.
-<P/>Version 1.2.3 contains a new operation <F>TypeOfForm</F>. Together with this addition, some parts of
-the documentation, especially concerning degenerate and singular forms, have been edited. A bug found
-in the methods for <F>\^</F> applicable on a pair of vectors and a hermitian form, and a pair of matrices
-and a hermitian form has been fixed. A series of test files is now included in the tst directory.
-Olexandr Konovalov pointed out the the init.g and read.g files had windows line breaks, this is also
-fixed. Finally, the documentation has been recompiled with the MathJax option.
-<P/>Max Horn pointed out that we still used the deprecated GAP_ROOT_PATHS. This has been changed now
-into GAPInfo.RootPaths in version 1.2.4. More tests have been added to reach a better code coverage.
-Due to these tests, a bug in one of the methods for <C>EvaluateForm</C> was discovered and fixed.
-Olexandr Konovalov noted that we used the deprecated <F>ReadTest</F> in our test files. This has
-been changed to <F>Test</F>. Finally some LaTeX issues were resolved in the documentation.
-<P/>In version 1.2.5, some small changes were made to the recognition part.
-Some new examples in the documentation explain better the functionality.
-<P/>Version 1.2.6 is an intermediate update. It contains a number of corrections/additions suggested/implemented by Thomas Breuer and Max Horn, including an extension of some GAP library functions to create classical matrix groups. These additions are not yet documented. 
-<P/>In version 1.2.7, only an issue with the automatic release was fixed.
-<P/>Version 1.2.8 optimizes the computation of base change matrices, making it
-faster by several orders of magnitude for large inputs. Moreover, Max Horn was
-added to the list of maintainers. Finally, various janitorial changes were made.
-<P/>Version 1.2.9 fixes an unexpected error in <C>BaseChangeToCanonical</C> if the input
-was over a finite field with more than 256 elements.
-<P/>Version 1.2.10 optimizes the computation of base change matrices for symplectic and quadratic forms.
-<P/>Version 1.2.11 optimizes the computation of base change matrices for hermitian and quadratic forms.
-It also fixes a regression in the base change computation for bilinear forms introduced in 1.2.10;
-and a long-standing bug in the base change computation for degenerate alternating forms.
-<P/>Version 1.2.12 is to be considered as an intermediate release. Part of the recognition functionality has been
-updated and corrected. This work in progress will be continued.
-<P/>Version 1.2.13 fixes a bug <C>BaseChangeToCanonical</C> in dimension 1 where an error could be thrown.
-This now works. Moreover the undocumented internal functions <C>IsSymplecticMatrix</C>, <C>IsOrthogonalMatrix</C>
-and <C>IsHermitianMatrix</C> were renamed to prevent anyone from accidentally using them.
-Various other internal changes were made that should not affect users.
-<P/>Version 1.2.14 prepares for a change in a future GAP version where GAP will
-enhance <C>InvariantQuadraticForm</C>, <C>InvariantBilinearForm</C> and
-<C>InvariantSesquilinearForm</C> to also provide the field of definition.
-<P/>Version 1.3.0 adds <C>ConformalSymplecticGroup</C>, fixes a bug in <C>PreservedSesquilinearForms</C>
-and improves various internals to better work with matrix objects.
-<P/>Version 1.4.0 adds methods for <C>ConformalOrthogonalGroup</C> and
-<C>ConformalUnitaryGroup</C> that take a prescribed form (these need GAP 4.17),
-and fixes a bug in <C>PossibleClassicalForms</C>.
-</Section>
 <!-- ############################################################ -->
 
 </Chapter>
