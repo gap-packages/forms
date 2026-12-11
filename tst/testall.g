@@ -16,10 +16,22 @@ if not IsBound(ConformalOrthogonalGroup) then
   Add( exclude, "adv/conformal2.tst" );
 fi;
 
-TestDirectory(DirectoriesPackageLibrary("forms", "tst"),
+ok := TestDirectory(DirectoriesPackageLibrary("forms", "tst"),
     rec(
-      exitGAP := true,
       exclude := exclude,
       #rewriteToFile := true,  # enable this line to update tests
     ));
+
+# The examples in the manual; "make update-examples" updates their output.
+# Older GAP versions print some results differently.
+if CompareVersionNumbers(GAPInfo.Version, "4.16") then
+  exs := ReadAsFunction(Filename(DirectoriesPackageLibrary("forms", "tst"),
+                                 "manualexamples.g"))();
+  ok := RunExamples(exs, rec(width := 80, compareFunction := "uptowhitespace"))
+        and ok;
+fi;
+
+if ok then
+  QUIT_GAP(0);
+fi;
 FORCE_QUIT_GAP(1);
