@@ -1,5 +1,10 @@
 This file describes changes in the Forms package.
 
+## Unreleased
+
+- Fix `ClassicalForms_ScalarMultipleFrobenius`, used by the recog package,
+  which returned a wrong scalar when both traces of a matrix were nonzero
+
 ## 1.4.0 (2026-12-09)
 
 - Add methods for `ConformalOrthogonalGroup` and `ConformalUnitaryGroup` that
