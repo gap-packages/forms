@@ -178,6 +178,17 @@ FORMS_FrobSpinAtBlock := function(Image, spin_elem, frob_base_blocks, block_inde
     return A;
 end;
 
+# This function was aided by AI.
+# Computes a frobenius base of h = TransposedMat(Inverse(g)) from frob_g = FrobeniusNormalForm(g), faster than FrobeniusNormalForm(h). Only the base and block starts are correct, frob_h[1] is just frob_g[1]. The base differs from the one FrobeniusNormalForm(h) gives, but it has the same cyclic blocks v, vh, vh^2, ... This is all we need for later computation.
+FORMS_FrobeniusOfInverseTranspose := function(h, frob_g, frob_g_inverse_base, F, n)
+    local starts, start_vectors, base;
+    starts := frob_g[3];
+    # TransposedMat(frob_g_inverse_base) splits h into the same blocks as g and the first row of each block is a cyclic vector for h, so spinning these rows with h gives a spinning base.
+    start_vectors := ExtractSubMatrix(TransposedMat(frob_g_inverse_base), starts, [1..n]);
+    base := FORMS_FrobSpin(start_vectors, h, starts, n, F);
+    return [frob_g[1], base, starts];
+end;
+
 # find symplectic and symmetric matrices in Forms
 # returns bases [[symmetric forms], [symplectic forms]] for char <> 2 and [[symmetric matrices with diagonala zero], [symmetric matrices]] for char = 2
 FORMS_FilterBilinearForms := function(Forms, F, n)
@@ -445,6 +456,37 @@ FORMS_MinimalPolynomial := function(A)
     return [[MinimalPolynomial(A)]];
 end;
 
+#### Heuristic wether to skip an element base on how cyclic we think it is. 
+# this function returns true if the g or h should be skipped based on a heuristic that tries to find cyclic elements. Namely if the minimal polynomial of the matrix only spins up a pretty small space or if the degree of the minimal polynomial has not decreased. This seems to be a good heuristic for quickly finding cyclic elements. deg here is the degree of the polynomial.
+FORMS_do_skip := function(cent_rec, deg, check_g)
+    if check_g then
+        if IsBound(cent_rec.frob_g) and deg < Degree(cent_rec.frob_g[1][1]) then
+            return true;
+        elif not IsBound(cent_rec.frob_g) and deg < Int(cent_rec.n/2) then
+            return true;
+        fi;
+    else
+        if IsBound(cent_rec.frob_h) and deg < Degree(cent_rec.frob_h[1][1]) then
+            return true;
+        elif not IsBound(cent_rec.frob_h) and deg < Int(cent_rec.n/2) then
+            return true;
+        fi;
+    fi;                
+    return false;
+end;
+
+# Given p minimal polynomial of g, this computes the minimal polynomial of g^-* 
+# I think i never used this... oh well
+FORMS_ReciprocalPolynomial := function(p, F, hom)
+    local c;
+    c := Reversed(CoefficientsOfUnivariatePolynomial(p));
+    if not hom = fail then
+        c := c^hom;
+    fi;
+    return UnivariatePolynomial(F, c / c[1],
+               IndeterminateNumberOfUnivariateRationalFunction(p));
+end;
+
 # This function tries to find matrices A in <As>, B in <Bs> such that both are ideally cyclic or have very few blocks in ther frobenius normal form. Returns true if a cyclic or close to cyclic element was found. Otherwise returns false. Then a special thing needs to happen.
 ## TODO: maybe add extra function if for the As, Bs one being cyclic is equivalent to the other being cyclic/if their block lengths are the same. However i am not sure this will actually make the funciton meaningfully faster...
 # This function can also determine that it is imposible to find intertwiners. Namely if g and h are two elements that correspond to each other, iff gcd(g, h) = 1, then no intertwiner can exist. This was pointed out to me by Claude AI but seems to be a known result. The meataxe also seems to do something similar to this
@@ -452,7 +494,7 @@ end;
 # The other dirction of this also seems to be true. i.e. there is not intertwiner implies gcd = 1...
 # This result might also be usefull when trying to compute all scalars of forms (including degenerate forms). Another result in that direction is that for a cyclic matrix g the matrix intertwiners are polynomials in g. This is proven in "Cyclic Matrices Over Finite Fields" by Peter Neumann and Cheryl Praeger
 FORMS_FindCyclicElement := function(cent_rec)
-    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, do_skip, stagnation, stagnation_max;
+    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, stagnation, stagnation_max;
 
     if cent_rec.d = 1 then
         ## should never happen, always run special case made for cyclic case.
@@ -497,44 +539,23 @@ FORMS_FindCyclicElement := function(cent_rec)
         # fi;
         op := mult;
 
-        # this function returns true if the g or h should be skipped based on a heuristic that tries to find cyclic elements. Namely if the minimal polynomial of the matrix only spins up a pretty small space or if the degree of the minimal polynomial has not decreased. This seems to be a good heuristic for quickly finding cyclic elements. 
-        do_skip := function(deg, check_g)
-            if check_g then
-                if IsBound(cent_rec.frob_g) and deg < Degree(cent_rec.frob_g[1][1]) then
-                    return true;
-                elif not IsBound(cent_rec.frob_g) and deg < Int(cent_rec.n/2) then
-                    return true;
-                fi;
-            else
-                if IsBound(cent_rec.frob_h) and deg < Degree(cent_rec.frob_h[1][1]) then
-                    return true;
-                elif not IsBound(cent_rec.frob_h) and deg < Int(cent_rec.n/2) then
-                    return true;
-                fi;
-            fi;                
-            return false;
-        end;
-
         # compute the gcd condition on the first few runs, instead of rejecting early.. TODO: also 6 is a random number i chose.. TODO: use this in forms computation to also narrow down scalars.
+        g := op(known_As[i],known_As[j]);
+        h := op(known_Bs[i], known_Bs[j]);
+        fg := FORMS_MinimalPolynomial(g);
         if r < 6 then
-            g := op(known_As[i],known_As[j]);
-            h := op(known_Bs[i], known_Bs[j]);
-            fg := FORMS_MinimalPolynomial(g);
             fh := FORMS_MinimalPolynomial(h);
             # gcd = 1
             if Degree(Gcd(fg[1][1], fh[1][1])) = 0 then
                 cent_rec.exit_early := true;
                 return false;
             fi;
-            do_not_use := do_not_use or do_skip(Degree(fg[1][1]), true) or do_skip(Degree(fh[1][1]), false);
+            do_not_use := do_not_use or FORMS_do_skip(cent_rec, Degree(fg[1][1]), true) or FORMS_do_skip(cent_rec, Degree(fh[1][1]), false);
         else
-            g := op(known_As[i],known_As[j]);
-            h := op(known_Bs[i], known_Bs[j]);
-            fg := FORMS_MinimalPolynomial(g);
-            do_not_use := do_not_use or do_skip(Degree(fg[1][1]), true);
+            do_not_use := do_not_use or FORMS_do_skip(cent_rec, Degree(fg[1][1]), true);
             if not do_not_use then
                 fh := FORMS_MinimalPolynomial(h);
-                do_not_use := do_not_use or do_skip(Degree(fh[1][1]), false);
+                do_not_use := do_not_use or FORMS_do_skip(cent_rec, Degree(fh[1][1]), false);
                 # gcd = 1
                 if Degree(Gcd(fg[1][1], fh[1][1])) = 0 then
                     cent_rec.exit_early := true;
@@ -598,6 +619,405 @@ FORMS_FindCyclicElement := function(cent_rec)
         cent_rec.use_meataxe := true;
         return false;
     fi;
+end;
+
+# heavily adapted from FORMS_FindCyclicElement, it might be better to somehow merge both into one function to better reflect the logic such that they are more similar however, both options seem bad to me :(
+# The difference in this function is, that by computing minimal polynomials of group elements, we can also heavily restrict/ outright compute the scalars of said group elements. we also have to do less computations, as an g in As is cyclic if and only if h is cyclic in Bs.
+# When searching for a cylic element, we have to know its scalar as well. To do this we have two realistic options. compute its scalar from its minimal polynomial and so on, or compute its scalar by knowing scalars of other matrices and how our cyclic element can be written as those othter elements. The approach of this function is as follows.
+# We do:
+# We are using the product replacement algorithm, such that the random elements we are searching are still generating the group. Therefore, if we have not computed all scalars already, we try to replace those generators with generators that have fewer scalars. By computing their scalars. We may repeat this a little, but as soon as we have found a cyclic element we should start to consider to stop. The function then has too brute force the rest, besides we can only really know that we have found all scalars at this stage, if we have 0 or 1 option. the rest may just be correct.
+FORMS_FindCyclicGroupElementAndScalars := function(cent_rec)
+    local runs_max, best_length, r, known_As, known_Bs, interval, i, j, op_code, op, add, mult, g, h, frob_g, frob_h, s_g, s_h, s, deg, do_not_use, fg, fh, stagnation, stagnation_max, scalars_linear, scalars_semilinear, invert, order_reverse, trB, trA, all_scalar_possibilities, scalar_lin, scalar_herm, scalar_exp, zero, coeffs, compute_scalar_and_exponent, size_F, L, one, find_worst_indicies, search_scalars, search_cyclic, tries_easy_scalar_elements, tries_max_easy_scalar_elements, scalar_data, As_transposed, Bs_transposed, trace_of_product;
+
+    if cent_rec.d = 1 then
+        ## should never happen, always run special case made for cyclic case.
+        Error("this should not have happend. Please report what caused this bug on the github");
+    fi;
+
+    runs_max := 3*cent_rec.d + 10;
+
+    best_length := infinity; ## start at "infinity", number of blocks of g not g+h as in FindCyclicElement
+
+    # no improvements after stagnation_max elements => exit the loop to not waste time
+    stagnation := 0;
+    stagnation_max := 3;
+
+    known_As := ShallowCopy(cent_rec.As);
+
+    # no operations are done on this. it will always be true that Bs[i] = TransposedMat(Inverse(As[i])). I included it anyways since we have the initial Bs already, and it seems cheaper to multiply the Bs instead of computing the TransposedMat(Inverse(As[i])) in the end when the new generators of the group are found.
+    known_Bs := ShallowCopy(cent_rec.Bs);
+    
+    # counts the number of combinations of possible scalars. The if both linear and semlinear are to be computed (which is the usual case) the number of combinations are equal for both. Furthermore, if we have the relationships lambda_1^k_1 = a_1 and lambda_2^k_2 = a_2 corresponding to the group gens, the number of possible scalar combinatinos we would have to brute force is k_1k_2. The variable is set to fail if we dont know, but are certain it is bigger than one and probably bad
+
+
+    # some shorthands we use often. I am not sure if this gives any performance increase..
+    zero := Zero(cent_rec.F);
+    one := One(cent_rec.F);
+    size_F := Size(cent_rec.F);
+
+    # did we find a good enough cyclic element? -> we maybe still need to improve the scalars
+    search_cyclic := true;
+    # did we compute the scalars to a satisfying amount -> we may still need to find a cyclic element
+    search_scalars := cent_rec.compute_forms in [1, 2, 3];
+    # we are done if both are false, to determine this we track stagnation and use heuristics i made up to determine wether we are done.
+    # Also, it is very much prefered if the cyclic element we find only has one scalar. 
+
+    tries_easy_scalar_elements := 0;
+    tries_max_easy_scalar_elements := 3;
+
+    # some parts of the code assume these are bound, but they are actually never used in these paths.
+    scalar_lin := fail;
+    scalar_herm := fail;
+
+    # we try to use the trace trick to compute the scalars for the given group generators. Namely, lambda = tr(g)/tr(g^-*) or tr(g)=tr(g^-*) if one is zero and the other is not, we know no non-deg form exists.
+    if cent_rec.compute_forms in [1, 2, 3] then
+        all_scalar_possibilities := 1;
+        for i in [1..cent_rec.d] do
+            trB := TraceMat(cent_rec.Bs[i]);
+            trA := TraceMat(cent_rec.As[i]);
+            # in this case non non-deg form can exist
+            if (trB = zero and trA <> zero) or (trB <> zero and trA = zero) then
+                cent_rec.exit_early := true;
+                return false;
+            # in this case, we know nothing
+            elif trB = zero and trA = zero then
+                cent_rec.exponents[i] := size_F - 1;
+                if cent_rec.compute_forms in [1, 2] then
+                    cent_rec.scalars_linear[i] := one;
+                fi;
+                if cent_rec.compute_forms in [1, 3] then
+                    cent_rec.scalars_semilinear[i] := one;
+                fi;
+                all_scalar_possibilities := all_scalar_possibilities * (size_F - 1);
+            # the good case where we can readily compute the scalar lambda.
+            else
+                trB := Inverse(trB);
+                cent_rec.exponents[i] := 1;
+                if cent_rec.compute_forms in [1, 2] then
+                    cent_rec.scalars_linear[i] := trA * trB;
+                fi;
+                if cent_rec.compute_forms in [1, 3] then
+                    cent_rec.scalars_semilinear[i] := trA * trB^cent_rec.hom;
+                fi;
+            fi;
+        od;
+    else 
+        all_scalar_possibilities := 1;
+    fi;
+
+    # This part was aided by AI.
+    # Trace check on all pairs of generators. As B_i*B_j = TransposedMat(Inverse(A_i*A_j)), the trace trick also works for the products A_i*A_j (and A_i^2 for i = j), namely tr(A_i*A_j) = lambda_i*lambda_j*tr(B_i*B_j)^hom. So if exactly one of the traces is zero no non-deg form can exist, and if we already know both scalars exactly (exponent 1) the equation has to hold, otherwise the linear/hermitian case can be ruled out.
+    # tr(X*Y) is computed without computing X*Y, namely tr(X*Y) = sum_k X[k]*TransposedMat(Y)[k], this is O(n^2) instead of O(n^3). Hence all pairs together are still cheaper than a single minimal polynomial.
+    if cent_rec.compute_forms in [1, 2, 3] then
+        As_transposed := List(cent_rec.As, TransposedMat);
+        Bs_transposed := List(cent_rec.Bs, TransposedMat);
+        trace_of_product := function(X, Y_transposed)
+            return Sum([1..cent_rec.n], k -> X[k] * Y_transposed[k]);
+        end;
+        for i in [1..cent_rec.d] do
+            for j in [i..cent_rec.d] do
+                trA := trace_of_product(cent_rec.As[i], As_transposed[j]);
+                trB := trace_of_product(cent_rec.Bs[i], Bs_transposed[j]);
+                # exactly one trace is zero, no non-deg form can exist.
+                if IsZero(trA) <> IsZero(trB) then
+                    cent_rec.exit_early := true;
+                    return false;
+                fi;
+                # both scalars are known exactly, so check the equation for the linear and hermitian case.
+                if not IsZero(trA) and cent_rec.exponents[i] = 1 and cent_rec.exponents[j] = 1 then
+                    if cent_rec.compute_forms in [1, 2] and trA <> cent_rec.scalars_linear[i] * cent_rec.scalars_linear[j] * trB then
+                        # the hermitian case was already ruled out, no non-deg forms exist
+                        if cent_rec.compute_forms = 2 then
+                            cent_rec.exit_early := true;
+                            return false;
+                        fi;
+                        cent_rec.compute_forms := 3; # only compute hermitian case from now on.
+                    fi;
+                    if cent_rec.compute_forms in [1, 3] and trA <> cent_rec.scalars_semilinear[i] * cent_rec.scalars_semilinear[j] * trB^cent_rec.hom then
+                        # the linear case was already ruled out, no non-deg forms exist
+                        if cent_rec.compute_forms = 3 then
+                            cent_rec.exit_early := true;
+                            return false;
+                        fi;
+                        cent_rec.compute_forms := 2; # only compute linear case from now on.
+                    fi;
+                fi;
+            od;
+        od;
+    fi;
+
+    # we have already determined the scalars, or decided we do not have to compute them, so we do not have to search the scalars any longer.
+    if all_scalar_possibilities = 1 then
+        search_scalars := false;
+    fi;
+
+    # finds the list of indecies of group generators, where we know least about the scalars also recomputed the scalar possibilities.
+    find_worst_indicies := function()
+        local worst, kkkk, out;
+
+        # there is no scalar to be improved
+        if all_scalar_possibilities = 1 then
+            return [1..cent_rec.d];
+        fi;
+
+        if not search_scalars and search_cyclic then
+            # we want to combine elements of scalar with only one possibility, as then their product also only has one possibility. However if this does not yield a cyclic element, we may also consider all elements after some tries and recompute the scalars for those. if they are cyclic enough. for this we keep track of elements
+            if tries_easy_scalar_elements < tries_max_easy_scalar_elements then
+                out := Filtered([1..cent_rec.d], x -> cent_rec.exponents[x] = 1);
+                if Size(out) < 2 then
+                    return [1..cent_rec.d];
+                fi;
+                tries_easy_scalar_elements := tries_easy_scalar_elements + 1;
+                return out;
+            else
+                return [1..cent_rec.d]; # consider everything
+            fi;
+        fi;
+        # the exponents should always match in both lists, unless we are supplied only one list (which should not happen anyways??)
+        worst := -1;
+        for kkkk in [1..cent_rec.d] do
+            if cent_rec.exponents[kkkk] = size_F - 1 then
+                # everything is possible, we will not loop over the full list
+                worst := size_F - 1;
+                break;
+            fi;
+            if cent_rec.exponents[kkkk] > worst then
+                worst := cent_rec.exponents[kkkk];
+            fi;
+        od;
+        return Filtered([1..cent_rec.d], x -> cent_rec.exponents[x] = worst);
+    end;
+
+    # given the minpol of g and the previous known [a1, a2, k]. This computes either [a1, a2, k] such that lambda^k = a1 or a2 (linear/hermitian case) or false. If false is returned. Then no scalar may exist. also a1 or a2 can each be fail if one of the scalars does not exist. In that case the function also updated the cent_rec.compute_forms accordingly. Recall that
+    # compute_forms = 1 compute scalars and forms (hermitian and non-hermitian)
+    # compute_forms = 2 compute scalars and forms only non-hermitian
+    # compute_forms = 3 compute scalars and forms only hermitian
+    # effectively follows ClassicalForms_PossibleScalarsSesquilinear, but useses the minpol instead.
+    compute_scalar_and_exponent := function(minpol, previous)
+        local deg, coeffs, I, t, i0, l_linear, l_semilinear, lenn, a_linear, a_semilinear;
+        deg := Degree(minpol);
+        coeffs := CoefficientsOfUnivariatePolynomial(minpol);
+        I := Filtered( [ 0 .. deg ],  x -> coeffs[x+1] <> zero );
+        # TODO. we could also do the trace things here, however i have decided to neglect that maybe add in later...
+        
+        a_linear := fail;
+        a_semilinear := fail;
+        # if there is no symmetry of the coefficients, no non-deg form can exist.
+        if ForAny( I, x -> not (deg-x) in I )  then
+            cent_rec.exit_early := true;
+            return false;
+        fi;
+        Add(I,size_F-1);
+        Add(I,previous[3]);
+        lenn := Length(I);
+
+        t := GcdRepresentation(I);
+        # get the gcd (this will be the new k)
+        i0 := I*t;
+
+        if cent_rec.compute_forms in [1, 2] then
+            # we have the parts of the product, namely a_0^hom * a_(deg - k)/a_(k)^hom = lambda^k
+            l_linear:=List([1..lenn-2], x ->((coeffs[1])*coeffs[deg-I[x]+1]/(coeffs[I[x]+1]))); 
+
+            a_linear:=Product([1..lenn-2], x->l_linear[x]^t[x]);
+            a_linear:=a_linear * previous[1]^t[lenn];
+
+            # in the linear case there are no scalars such that non-deg forms exist
+            if previous[1] <> a_linear^QuoInt(previous[3], i0) or ForAny([1..lenn-2],x->(l_linear[x]<>a_linear^QuoInt(I[x],i0))) then
+                # the hermitian case was already ruled out, no non-deg forms exist
+                if cent_rec.compute_forms = 2 then
+                    cent_rec.exit_early := true;
+                    return false;
+                else
+                    cent_rec.compute_forms := 3; # only compute hermitian case from now on.
+                    a_linear := fail;
+                fi;
+            fi;
+        fi;
+        if cent_rec.compute_forms in [1, 3] then
+            l_semilinear:=List([1..lenn-2], x ->((coeffs[1]^cent_rec.hom)*coeffs[deg-I[x]+1]/(coeffs[I[x]+1]^cent_rec.hom))); 
+
+            a_semilinear:=Product([1..lenn-2], x->l_semilinear[x]^t[x]);
+            a_semilinear:=a_semilinear * previous[2]^t[lenn];
+
+            # in the hermitian case there are no scalars such that non-deg forms exist
+            if previous[2] <> a_semilinear^QuoInt(previous[3], i0) or ForAny([1..lenn-2],x->(l_semilinear[x]<>a_semilinear^QuoInt(I[x],i0))) then
+                # the linear case was already ruled out, no non-deg forms exist
+                if cent_rec.compute_forms = 3 then
+                    cent_rec.exit_early := true;
+                    return false;
+                else
+                    cent_rec.compute_forms := 2; # only compute linear case from now on.
+                    a_semilinear := fail;
+                fi;
+            fi;
+        fi;
+        return [a_linear, a_semilinear, i0];
+    end;
+
+    for r in [1..runs_max] do
+        # TODO: split up into scalar/cyclic stagnation?
+        if stagnation >= stagnation_max then
+            break;
+        fi;
+        if not search_cyclic and not search_scalars then    
+            break;
+        fi;
+        stagnation := stagnation + 1;
+        do_not_use := false;
+        i := PseudoRandom(find_worst_indicies());
+        interval := [1..cent_rec.d];
+        Remove(interval, i);
+
+        j := PseudoRandom(interval);
+        invert := PseudoRandom([-1, 1]); # TODO: should we even invert elements? (-1 means invert, 1 means dont invert)
+        order_reverse := PseudoRandom([1, 2]) = 1; # which order to multiply.
+
+        if order_reverse then
+            g := known_As[i]*known_As[j]^invert;
+            h := known_Bs[i]*known_Bs[j]^invert;
+        else
+            g := known_As[j]^invert*known_As[i];
+            h := known_Bs[j]^invert*known_Bs[i];
+        fi;
+
+        # carry over known scalar information. Namely since the scalars are a group hom, if a1 = lambda_1^k1, a2 = lambda_2^k2 then lambda_12 = lambda_1lambda_2. But we have lambda_1lambda_2^L = (a1^(L/k1)a2^(L/k2))where k1 and k2 divide L. a good choice is L = lcm(k1, k2). in the case of inverting we may also need to be carefull when inverting to put a -1 in the right place. We can also do L mod q-1, not sure if this is a good idea. I am also not sure if this extra work of rembering the scalar information actually pays. This effectively bounds the number of possibilities at lcm(k1, k2) mod q-1.
+        L := Lcm(cent_rec.exponents[i], cent_rec.exponents[j]);
+        if cent_rec.compute_forms in [1, 2] then
+            scalar_lin := cent_rec.scalars_linear[i]^(L/cent_rec.exponents[i]) * (cent_rec.scalars_linear[j])^(invert * L/cent_rec.exponents[j]);
+        fi;
+        if cent_rec.compute_forms in [1, 3] then
+            scalar_herm := cent_rec.scalars_semilinear[i]^(L/cent_rec.exponents[i]) * (cent_rec.scalars_semilinear[j])^(invert*L/cent_rec.exponents[j]);
+        fi;
+        fg := FORMS_MinimalPolynomial(g);
+
+        # this is a heuristic that rejects elements based on cyclicity. Namely, the biggest block in the frob normal form will have size = degree (min pol), hence this function rejects elements with a minimal polynomial of small degree. small is here a madeup function in cent_rec.n
+        do_not_use := FORMS_do_skip(cent_rec, Degree(fg[1][1]), true);
+        
+        # for now always compute scalars. This allows us to rule out more groups that do not preserve forms mod scalars. Otherwise, we dont rule out anything too often
+        if cent_rec.compute_forms in [1, 2, 3] and (true or search_scalars or L <> 1) then
+            #contains [a1, a2, k] where a1, a2 are the linear/semilinear scalar things corresponding to the relation with the exponent k. a2/a2 might also be fail if we are not computing linear/semilinear scalars
+            scalar_data := compute_scalar_and_exponent(fg[1][1], [scalar_lin, scalar_herm, L]); 
+            
+            # we determined via the scalars that no non-deg form can exist.
+            if scalar_data = false then
+                cent_rec.exit_early := true;
+                return false;
+            fi;
+
+            # update scalars in cent_rec with the new data.
+            if cent_rec.compute_forms in [1, 2] then
+                cent_rec.scalars_linear[i] := scalar_data[1];
+            fi;
+            if cent_rec.compute_forms in [1, 3] then
+                cent_rec.scalars_semilinear[i] := scalar_data[2];
+            fi;
+            if cent_rec.exponents[i] > scalar_data[3] then
+                stagnation := 0;
+            fi;
+            all_scalar_possibilities := all_scalar_possibilities * (scalar_data[3]/cent_rec.exponents[i]);
+            cent_rec.exponents[i] := scalar_data[3];
+
+            if all_scalar_possibilities = 1 then
+                search_scalars := false;
+            fi;
+        else
+            # even if we do not want to narrow down the scalars more, we stil need to update them, we then only take scalar_lin/scalar_herm to at least have small possibilities.
+            if cent_rec.compute_forms in [1, 2] then
+                cent_rec.scalars_linear[i] := scalar_lin;
+            fi;
+            if cent_rec.compute_forms in [1, 3] then
+                cent_rec.scalars_semilinear[i] := scalar_herm;
+            fi;
+            if cent_rec.exponents[i] > L then
+                # the number of options has shrunk :=) yipeee
+                stagnation := 0;
+            fi;
+            all_scalar_possibilities := all_scalar_possibilities * (L/cent_rec.exponents[i]);
+            cent_rec.exponents[i] := L; # = L
+        fi;
+
+        if search_cyclic then
+            # reject the element as a possible cyclic element. if min pol has too large of a degree
+            if do_not_use then
+                known_As[i] := g;
+                known_Bs[i] := h;
+                continue;
+            fi;
+
+            if Size(fg) = 3 then
+                frob_g := fg;
+            else 
+                frob_g := FrobeniusNormalForm(g);
+            fi;
+            s_g := Size(frob_g[3]);
+            if s_g >= best_length then
+                known_As[i] := g;
+                known_Bs[i] := h;
+                continue;
+            fi;
+
+            cent_rec.g := g;
+            cent_rec.h := h;
+            cent_rec.frob_g := frob_g;
+            # also save scalar options of cyclic elmement.
+            if cent_rec.compute_forms = 1 then
+                cent_rec.g_scalars := [cent_rec.scalars_linear[i], cent_rec.scalars_semilinear[i], cent_rec.exponents[i]];
+            elif cent_rec.compute_forms = 2 then
+                cent_rec.g_scalars := [cent_rec.scalars_linear[i], fail, cent_rec.exponents[i]];
+            elif cent_rec.compute_forms = 3 then
+                cent_rec.g_scalars := [fail, cent_rec.scalars_semilinear[i], cent_rec.exponents[i]];
+            fi;
+            best_length := s_g;
+            stagnation := 0;
+            
+            # cyclic element, exit immediately? if we ended up here, the scalar options can not be that bad..
+            if s_g = 1 then
+                ## do stuff here
+                search_cyclic := false;
+            fi;
+        fi;
+        
+        known_As[i] := g;
+        known_Bs[i] := h;
+    od;
+
+    # # Here we have gotten unlucky and our heurstics have rejected all the elements we tested. I expect this to pretty much never happen.. Take the last element
+    if not IsBound(cent_rec.frob_g) then
+        cent_rec.g := g;
+        cent_rec.h := h;
+        # the scalar options are the last known options.
+        if cent_rec.compute_forms = 1 then
+            cent_rec.g_scalars := [cent_rec.scalars_linear[i], cent_rec.scalars_semilinear[i], cent_rec.exponents[i]];
+        elif cent_rec.compute_forms = 2 then
+            cent_rec.g_scalars := [cent_rec.scalars_linear[i], fail, cent_rec.exponents[i]];
+        elif cent_rec.compute_forms = 3 then
+            cent_rec.g_scalars := [fail, cent_rec.scalars_semilinear[i], cent_rec.exponents[i]];
+        fi;
+        cent_rec.frob_g := FrobeniusNormalForm(g);
+    fi;
+
+    # small nr of frobenius blocks and only one possible scalar allowed
+    if Size(cent_rec.frob_g[3]) <= Int(Log2Int(cent_rec.n)/2) + 1 then
+        # the element is good, compute the rest of the frob things.
+        cent_rec.frob_g_inverse_base := Inverse(cent_rec.frob_g[2]);
+        cent_rec.frob_h := FORMS_FrobeniusOfInverseTranspose(cent_rec.h, cent_rec.frob_g, cent_rec.frob_g_inverse_base, cent_rec.F, cent_rec.n); 
+        if cent_rec.compute_forms = 1 then 
+            cent_rec.frob_h_inverse_base_lin := Inverse(cent_rec.frob_h[2]);
+            cent_rec.frob_h_inverse_base_herm := cent_rec.frob_h_inverse_base_lin^cent_rec.hom;
+        elif cent_rec.compute_forms = 2 then
+            cent_rec.frob_h_inverse_base_lin := Inverse(cent_rec.frob_h[2]);
+        elif cent_rec.compute_forms = 3 then
+            cent_rec.frob_h_inverse_base_herm := Inverse(cent_rec.frob_h[2])^cent_rec.hom;
+        fi;
+        
+        return true;
+    else
+        # We got unlucky and did not find a good cyclic element. Fall back to the Meataxe. for the remaing computation. 
+        cent_rec.use_meataxe := true;
+        return false;
+    fi;
+
 end;
 
 # Computes the part of the condition matrix that only depends on vec and not on the generator specific generator. Needed by FORMS_ComputeConditionMatrixForCent
@@ -848,6 +1268,56 @@ FORMS_ComputeCentralizingSpace := function(cent_rec)
     return O;
 end;
 
+# Builds the cent_rec specifically for the forms computation. this function is setup in a way where the scalars will be computed
+FORMS_BuildCentRecordForForms := function(G)
+    local F, n, As, Bs, d, cent_rec;
+    As := GeneratorsOfGroup(G);
+    n := NrRows(As[1]);
+    F := DefaultFieldOfMatrixGroup(G);
+    d := Size(As);
+   
+    ## TODO strictly speaking not all of the Bs are actually required throughout all of the computation sometimes so one could lazyliy compute them on the fly. However the case where this can actually happen seems super uber rare so i did not bother. This is enough spagetti already.
+
+    ## applying hom is done when it is needed. But first we only consider these elements. 
+    Bs := List(As, x -> TransposedMat(Inverse(x)));
+
+    # compute_forms has multiple settings. 
+    # compute_forms = 1 compute scalars and forms (hermitian and non-hermitian)
+    # compute_forms = 2 compute scalars and forms only non-hermitian
+    # compute_forms = 3 compute scalars and forms only hermitian
+    # Currently this function does not support given scalars, The matrixIntertwiner function seems sufficient for that cause.
+    cent_rec := rec(As := As, Bs := Bs, d := d, F := F, n := n, exit_early := false, use_meataxe := false, compute_forms := 1, hom := hom);
+
+    ## scalars[i] is always 1. fail if we dont know, or a scalar
+    ## exponents[i] is then the exponent such that the true scalar is scalars[i]^exponents[i] exponents is invariant no matter if we compute with hom being trivial or a field aut of order two, however the scalars change.
+    # will be initialized to be as stated above, in the function that actually computes the scalars
+    cent_rec.scalars_linear := [];
+    cent_rec.scalars_semilinear := [];
+    cent_rec.exponents := [];
+    if d = 1 then
+        # TODO: not sure what to do about scalars in that case yet ...
+    else
+        #exit early on GCD condition or use meataxe is true, hence we do not have to compute the frobenius base inverses and stuff as we do other stuff
+        if not FORMS_FindCyclicElement(cent_rec) then
+            return cent_rec; 
+        fi;
+    fi;
+    # be carefull that h also needs to be updated with its respective scalar in this case now.
+    cent_rec.frob_g_inverse_base := Inverse(cent_rec.frob_g[2]);
+
+
+    # The As probably changed during the random search. We now build Bs and h
+    # if hom = fail then
+    #     Bs := List(As, x -> TransposedMat(Inverse(x)));
+    # else 
+    #     Bs := List(As, x -> TransposedMat(Inverse(x^hom)));
+    # fi;
+
+    cent_rec.frob_h_inverse_base := Inverse(cent_rec.frob_h[2]);
+    return cent_rec;
+end;
+
+# Builds the cent_rec for general MatrixIntertwiner Computation.
 FORMS_BuildCentRecord := function(As, Bs, F) 
     local d, cent_rec;
     d := Size(As);
@@ -857,7 +1327,9 @@ FORMS_BuildCentRecord := function(As, Bs, F)
     fi;
     # TODO: check if fields line up?
 
-    # If exit_early is true, the function will return an empty space, if use_meataxe is true, the meataxe will be used for the computations instead of the current code.
+    # If exit_early is true, the function will return an empty space, if use_meataxe is true, the meataxe will be used for the computations instead of the current code. 
+
+    # This function deliberately does not set the the extra arguments used for forms, such that the computations crash when the wrong methods are used.
     cent_rec := rec(As := As, Bs := Bs, F := F, n := NrRows(As[1]), d := d, exit_early := false, use_meataxe := false);
     if d = 1 then   
         cent_rec.g := cent_rec.As[1];
