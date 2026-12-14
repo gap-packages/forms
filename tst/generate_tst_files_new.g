@@ -26,8 +26,6 @@ gap := Filename(Directory("/usr/local/bin/"),gapstart);
 paths := JoinStringsWithSeparator(GAPInfo.RootPaths{[3,4]},";");
 pathsstr := Concatenation("\"",paths,"\"");
 
-#note that for the forms package, we use some of the examples as gap source. Therefore we adapted the generate_script:
-#when sub = "examples", we point outside the ./tst/gap, instead we point to ./examples/gap
 #We make sure that output is always in ./tst/output/sub directory.
 
 generate_script := function(sub,files)
@@ -36,11 +34,7 @@ homedir := DirectoryCurrent();
 str := Concatenation("generate_output_forms_testfiles_",sub,".sh");
 scriptfile := Filename(homedir,str);
 PrintTo(scriptfile,"");
-if sub = "examples" then
-str := "examples/gap";
-else
 str := Concatenation("tst/gap/",sub);
-fi;
 sourcedir := DirectoriesPackageLibrary("forms",str)[1];
 str := Concatenation("tst/output/",sub);
 outputdir := DirectoriesPackageLibrary("forms",str)[1];
@@ -56,18 +50,7 @@ end;
 
 #We have several subdirectories with .g files to convert.
 
-subs := ["examples", "easy", "adv" ];
-
-#examples files
-filesexamples := ["w53", "bg_th_ex3", "bg_th_ex4",
-            "bg_th_ex5", "bg_th_ex6", "bg_th_ex8", "bg_th_ex9", "bilformbymatrix",
-            "quadformbymatrix", "hermitianformbymatrix", "quadformbypoly",
-            "hermitianformbypoly", "quadformbybilform", "bilformbyquadform", "assocbilform",
-            "evalform", "polyofform", "discofform", "pres_quadform", "preservedforms2", "basechangehom", "basechangetocanonical",
-            "isometriccanonicalform", "quadformfields", "orthogonaltovector",
-            "istotallysingular", "istotallyisotropic", "isisotropicvector",
-            "issingularvector", "istotallysingular", "scalarfromsim", "trivialform",
-            "trivialform_prop", "wittindex", "orthogonaltovector"];
+subs := ["easy", "adv" ];
 
 #easy test files
 fileseasy := ["test_forms1", "test_forms2", "test_forms3", "test_forms4", "test_forms5",
@@ -79,15 +62,11 @@ fileseasy := ["test_forms1", "test_forms2", "test_forms3", "test_forms4", "test_
 #advanced tests   #"basechange", "classic",
 filesadv := ["test_recog", "test_preservedform", "test_pres_sesforms1", "test_pres_sesforms2"];
 
-generate_script("examples",filesexamples);
 generate_script("easy",fileseasy);
 generate_script("adv",filesadv);
 
 #make your choice: for "easy" and "advanced":
 sourcedir := DirectoriesPackageLibrary("forms","tst/gap")[1];
-
-#for examples:
-sourcedir := DirectoriesPackageLibrary("forms","examples/gap")[1];
 
 #continue now
 outputdir := DirectoriesPackageLibrary("forms","tst/output")[1];
@@ -101,7 +80,6 @@ cmd := JoinStringsWithSeparator(cmdlist," ");
 AppendTo(scriptfile,cmd);
 od;
 
-preambledir := DirectoriesPackageLibrary("forms","examples/")[1];
 outputdir := DirectoriesPackageLibrary("forms","tst/output")[1];
 cmddir := "dir \:\= DirectoriesPackageLibrary\(\"forms\"\,\"tst\/output\"\)\[1\]\;";
 
@@ -136,8 +114,7 @@ for filename in files do
 od;
 end;
 
-subs := ["examples", "easy", "adv" ];
+subs := ["easy", "adv" ];
 
-create_tst_files("examples",filesexamples);
 create_tst_files("easy",fileseasy);
 create_tst_files("adv",filesadv);
