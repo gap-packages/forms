@@ -1269,6 +1269,55 @@ FORMS_ComputeCentralizingSpace := function(cent_rec)
 end;
 
 
+
+# W is the already known seedspace (may be fail at the start of computation), gen_indecies the indecies of the group gens to consider, scalars the ascociated scalars
+FORMS_RecursiveComputeSeedspaceForForms := function(cent_rec, W, gen_indecies, scalars)
+    local test_vec_k;
+    test_vec_k := 1;
+
+    # retrieves a known test vector from cent_rec or generates a new one if no vector is known for this specific test_vec_k
+    obtain_test_vec := function()
+        local vec, k;
+        if cent_rec.test_vec_nr >= test_vec_k then
+            return cent_rec.test_vec_basis[test_vec_k];
+        fi;
+        # use our own zero_matrix as reference, to ensure that that this function works over small fields.... This is a stupid issue but if cent_rec.g is over GF(2) but F is larger, this could otherwise return vector representations that are not compatible.
+        vec := ZeroVector(cent_rec.n, FORMS_ZeroMatrix(cent_rec.g, cent_rec.F, 1, cent_rec.n));
+
+        # have a one at entry test_vec_k, zeros before and random entries after. this way we can have pseudo random test vectors that are easily ensured to form a basis.
+        for k in [test_vec_k + 1..cent_rec.n] do
+            vec[k] := Random(cent_rec.F);
+        od;
+        vec[test_vec_k] := One(cent_rec.F);
+    end;
+
+    obtain_c_mats := function()
+
+    end;
+
+    obtain_f_mats := function()
+
+    end;
+end;
+
+# computes the family of formspaces of cent_rec
+FORMS_ComputeFormsWithScalarBranching := function(cent_rec)
+    local sorted_gens, known_scalar_indecies;
+
+    cent_rec.test_vec_nr;
+    cent_rec.test_vec_basis;
+    # first index : test vec, second index 
+    cent_rec.c_poly_mats;
+    cent_rec.f_poly_mats;
+
+    sorted_gens := [1..cent_rec.d];
+    # we want the lamdas with the lowest exponents, to get the biggest restriction on the seedspace first.
+    Sort(sorted_gens, {i, j} -> cent_rec.exponents[i] < cent_rec.exponents[j]);
+
+    # first just compute it for group gens with only one possible scalar. In most cases this will proably just be the whole group. I.e. examples like Sp, U, O, ..
+    known_scalar_indecies := Filtered(sorted_gens, x -> cent_rec.exponent[x] = 1);
+end;
+
 #### branching logic
 # want to compute simoultanously, first for elements with exactly one option -> compute seed space, then intersect with every generator to obtain new spaces. 
 # We store the already computed seed space bases as a matrix. A seedspace is a rec(base := matrix..., gen_scalars := [scalars..], stagnation_data := TBD, cyclic_scalar := scalar, skip := true/false). gen_data[i] gives how many conditions we already did with this generator i, and the scalar is the ascociated scalar of the gen, cyclic_scalar is the scalar used on the cyclic group element. used gens are the indecies of the already used group gens. if skip is true the seedspace will be skipped in computation. That is the case when we are sure it is already fully determined.
