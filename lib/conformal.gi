@@ -115,8 +115,8 @@ InstallMethod( ConformalSymplecticGroupCons,
     "IsField and IsFinite",
     "IsBilinearForm" ],
   function( filt, d, F, form )
-  local g, stored, matrix_filt, form_matrix, wanted, mat1, mat2, mat, matinv,
-        gens, gg;
+  local g, stored, matrix_filt, follow_form, form_matrix, wanted, mat1, mat2,
+        mat, matinv, gens, gg;
 
   # Create the default generators and form.
   g:= ConformalSymplecticGroupCons( filt, d, F );
@@ -125,11 +125,21 @@ InstallMethod( ConformalSymplecticGroupCons,
   Assert( 1, ForAll( GeneratorsOfGroup( g ),
                      x -> ConstructingFilter( x ) = matrix_filt ) );
 
+  # If the form is given by a matrix object and no representation was
+  # requested via the 'ConstructingFilter' option, build the group in the
+  # representation of the form's Gram matrix, as for 'GO', 'Sp', etc.
+  follow_form:= Forms_IsStrictMatrixObject( form!.matrix ) and
+                ValueOption( "ConstructingFilter" ) = fail;
+  if follow_form then
+    matrix_filt:= form!.matrixfilter;
+    stored:= Matrix( matrix_filt, F, stored );
+  fi;
+
   # If the prescribed form fits then just return.
-  # We do not require that 'form!.matrix' is in 'matrix_filt',
+  # Otherwise we do not require that 'form!.matrix' is in 'matrix_filt',
   # only its entries describe the desired form.
   form_matrix:= Matrix( matrix_filt, F, form!.matrix );
-  if stored = form_matrix then
+  if stored = form_matrix and not follow_form then
     return g;
   fi;
 
@@ -146,7 +156,8 @@ InstallMethod( ConformalSymplecticGroupCons,
   matinv:= mat^-1;
 
   # Create the group w.r.t. the prescribed form.
-  gens:= List( GeneratorsOfGroup( g ), x -> matinv * x * mat );
+  gens:= List( GeneratorsOfGroup( g ),
+               x -> matinv * Matrix( matrix_filt, F, x ) * mat );
   gg:= GroupWithGenerators( gens );
 
   UseIsomorphismRelation( g, gg );

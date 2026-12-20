@@ -960,7 +960,8 @@ InstallMethod( SymplecticGroupCons,
       IsField and IsFinite,
       IsBilinearForm ],
     function( filt, d, F, form )
-    local q, g, stored, form_matrix, wanted, mat1, mat2, mat, matinv, gens, gg;
+    local q, g, stored, follow_form, form_matrix, wanted, mat1, mat2, mat,
+          matinv, gens, gg;
 
     # Create the default generators and form.
     q:= Size( F );
@@ -973,7 +974,11 @@ InstallMethod( SymplecticGroupCons,
     fi;
 
     # the stored matrix might not be of the same form as the gram matrix of the saved form. We need to convert.
-    if IsMatrixObj(form!.matrix) then
+    # A representation requested via the 'ConstructingFilter' option wins.
+    follow_form:= Forms_IsStrictMatrixObject( form!.matrix ) and
+                  ValueOption( "ConstructingFilter" ) = fail;
+    if IsMatrixObj(form!.matrix) and
+       ValueOption( "ConstructingFilter" ) = fail then
       stored := Matrix(form!.matrixfilter, F, stored);
     fi;
 
@@ -981,7 +986,7 @@ InstallMethod( SymplecticGroupCons,
     form_matrix:= Matrix( form!.matrix, stored );
     #T This 'Matrix' call should become unnecessary.
     #T For that, the functions used below have to support 'IsMatrixObj' arguments. I disagree the problem is that stored is potentially not a matrixobj.
-    if stored = form_matrix then
+    if stored = form_matrix and not follow_form then
       return g;
     fi;
 
@@ -998,7 +1003,11 @@ InstallMethod( SymplecticGroupCons,
     matinv:= mat^-1;
 
     # Create the group w.r.t. the prescribed form.
-    gens:= List( GeneratorsOfGroup( g ), x -> matinv * x * mat );
+    gens:= GeneratorsOfGroup( g );
+    if follow_form then
+      gens:= List( gens, x -> Matrix( x, mat ) );
+    fi;
+    gens:= List( gens, x -> matinv * x * mat );
     gg:= GroupWithGenerators( gens );
 
     UseIsomorphismRelation( g, gg );
