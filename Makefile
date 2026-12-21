@@ -1,4 +1,4 @@
-.PHONY: help run doc html clean check test
+.PHONY: help run doc html clean check test update-examples
 
 PKGNAME = forms
 TESTFILE = tst/testall.g
@@ -38,3 +38,6 @@ check: ## run the test suite
 	$(GAP) $(GAP_ARGS) "$(PKGDIR)/$(TESTFILE)"
 
 test: check ## alias for check
+
+update-examples: ## replace the output of the manual examples by what GAP prints
+	cd "$(PKGDIR)" && $(GAP) $(GAP_ARGS) update_examples.g
