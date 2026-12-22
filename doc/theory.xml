@@ -119,7 +119,7 @@ and we say that <M>f</M> is
 <E>non-degenerate</E><Index Key="Form" Subkey="sesquilinear">Non-degenerate</Index> if
 its radical is trivial (and <E>degenerate</E> otherwise).
 <P/>Given a subspace <M>W</M>, we denote the 
-set of vectors of <M>V</M> orthogonal with all vectors of <M>W</M> by
+set of vectors of <M>V</M> orthogonal to all vectors of <M>W</M> by
 <Alt Only="Text"><M>W^\perp</M></Alt><Alt Only="LaTeX"><M>W^\perp</M></Alt><Alt Only="HTML MathJax"><M>W^\perp</M></Alt>
 <Alt Only="HTML noMathJax">W&lt;sup>&#8869;&lt;/sup></Alt>.
 We call a subspace <M>W</M> <E>totally isotropic</E><Index Key="Form"
@@ -151,7 +151,7 @@ We end this section with a short description of the conventions used in
 and parabolic.
 We call a form <M>f</M> <E>symplectic</E><Index Key="Form" Subkey="symplectic">Form</Index> if and only if <M>f</M> is
 alternating. When the characteristic of the field is odd, we call a form
-<M>f</M> <E>orthogonal</E><Index Key="Form" Subkey="orthogonal">Form</Index> if and only <M>f</M> is symmetric, and when the
+<M>f</M> <E>orthogonal</E><Index Key="Form" Subkey="orthogonal">Form</Index> if and only if <M>f</M> is symmetric, and when the
 characteristic of the field is even, we call a form <M>f</M> <E>pseudo</E><Index Key="Form" Subkey="pseudo">Form</Index> if
 and only if <M>f</M> is symmetric but not alternating. 
 This terminology is related to the theory of polar spaces, and in the case
@@ -160,7 +160,7 @@ orthogonal forms. From the point of view of matrix groups, these three
 types correspond as follows. Recall that, as explained above, the Witt index refers to the Witt index
 of the <B>induced non-degenerate form</B> <M>g</M> when <M>f</M> is degenerate.
 <Table Align="l|l|l">
-<Caption>Posibilites for an orthogonal form <M>f</M> on a vector space <M>V</M></Caption>
+<Caption>Possibilities for an orthogonal form <M>f</M> on a vector space <M>V</M></Caption>
 <HorLine/>
 <Row>
   <Item>Hyperbolic</Item><Item>Orthogonal of + type</Item><Item>&vmodradf; has even dimension, <M>g</M> has maximal Witt index</Item>
@@ -332,16 +332,16 @@ As in the case of sesquilinear forms, we will associate a matrix to a quadratic
 form. Choosing a basis of the vector space <M>V</M>, it is clear that an <M>n
 \times n</M> matrix determines the quadratic form completely. In
 <Package>Forms</Package>, the <E>Gram matrix</E> of a quadratic form is always an upper
-triangle matrix <M>M</M>, such that
+triangular matrix <M>M</M>, such that
 <Alt Only="Text"><Display>Q(v) = vMv^T,</Display></Alt><Alt Only="LaTeX"><Display>Q(v) = vMv^T,</Display></Alt>
 <Alt Only="HTML MathJax"><Display>Q(v) = vMv^T,</Display></Alt><Alt Only="HTML noMathJax">&lt;center>Q(v)=vMv&lt;sup>T&lt;/sup>,&lt;/center></Alt>
 where the basis of <M>V</M> is the standard basis. Although the Gram matrix
-stored with the quadratic form is always an upper triangle matrix, the user is
+stored with the quadratic form is always an upper triangular matrix, the user is
 allowed to use any matrix to define the quadratic form, since any matrix
 <M>M</M> defines a quadratic form <Alt Only="Text"><M>Q(v) := vMv^T</M></Alt>
 <Alt Only="LaTeX"><M>Q(v) := vMv^T</M></Alt><Alt Only="HTML MathJax"><M>Q(v) := vMv^T</M></Alt>
 <Alt Only="HTML noMathJax">Q(v):=vMv&lt;sup>T&lt;/sup></Alt>. During the construction,
-an appropriate upper triangle matrix is computed and stored as the Gram matrix. 
+an appropriate upper triangular matrix is computed and stored as the Gram matrix. 
 So the Gram matrix of the associated bilinear form is <Alt Only="Text"><M>M+M^T</M>.</Alt>
 <Alt Only="LaTeX"><M>M+M^T</M>.</Alt><Alt Only="HTML MathJax"><M>M+M^T</M>.</Alt>
 <Alt Only="HTML noMathJax">M+M&lt;sup>T&lt;/sup>.</Alt>
@@ -403,7 +403,7 @@ Witt index. Also in the case of quadratic forms, this terminology is related to 
 polar spaces. Recall that, as explained above, the Witt index refers to the Witt index
 of the <B>induced non-singular form</B> <M>Q</M> when <M>Q'</M> is singular.
 <Table Align="l|l|l">
-<Caption>Posibilites for a quadratic form <M>Q</M> on a vector space <M>V</M></Caption>
+<Caption>Possibilities for a quadratic form <M>Q</M> on a vector space <M>V</M></Caption>
 <HorLine/>
 <Row>
   <Item>Hyperbolic</Item><Item>Orthogonal of + type</Item><Item>&vmodradq; has even dimension, <M>Q'</M> has maximal Witt index</Item>
@@ -425,13 +425,13 @@ degenerate associated bilinear form. We will give an example of this situation
 in the next section.
 <Subsection>
 <Heading>Examples</Heading>
-We construct some quadratic forms to demonstrate some funcionality of
+We construct some quadratic forms to demonstrate some functionality of
 <Package>Forms</Package>. As in the previous example section, they are intended
 to allow the user to gain some familiarity. All the functionality
 for quadratic forms will be listed in detail in the next chapter.
 <P/>
 The user can construct quadratic forms using any matrix (provided it has the
-right dimension). The Gram matrix is always stored as an upper triangle matrix,
+right dimension). The Gram matrix is always stored as an upper triangular matrix,
 as explained above.
 <Example>
 <#Include SYSTEM "../examples/include/bg_th_ex6.include"> 

@@ -83,7 +83,7 @@ not given, then we assume that the <E>defining field</E> of the bilinear form is
 the smallest field containing the entries of matrix. Below we give an example
 where the defining field can make a difference in some applications. Any square
 matrix determines a quadratic form, but the Gram matrix is recomputed so that it
-is an upper triangle matrix. The output is a quadratic form (i.e., an object in
+is an upper triangular matrix. The output is a quadratic form (i.e., an object in
 <C>IsQuadraticForm</C>) with defining field <A>field</A>. (See <Ref
 Sect="quadforms"/> for more on bilinear forms).
 <Example>
@@ -119,7 +119,7 @@ defining field <A>field</A>. (See <Ref Sect="theory:sesquilinearforms"/> for mor
 
 <Section Label="sec:formsbypolynomial">
 <Heading>Constructing forms using a polynomial</Heading>
-Suppose that <M>f</M> is a sesquilinear form on an <M>n</M>-dimensional vectorspace. 
+Suppose that <M>f</M> is a sesquilinear form on an <M>n</M>-dimensional vector space. 
 Consider a vector <M>x</M> with coordinates <Alt Only="Text"><M>x_1,\ldots,x_{n}</M></Alt>
 <Alt Only="LaTeX"><M>x_1,\ldots,x_{n}</M></Alt><Alt Only="HTML MathJax"><M>x_1,\ldots,x_{n}</M></Alt>
 <Alt Only="HTML noMathJax">x&lt;sub>1&lt;/sub>,...,x&lt;sub>n&lt;/sub></Alt> with 
@@ -129,7 +129,7 @@ indeterminates over the field. Then <M>f(x,x)</M> is a polynomial in <M>n</M>
 indeterminates. When <M>f</M> is alternating, <M>f(x,x)</M> is identically zero, 
 but in all other cases, <M>f(x,x)</M> determines <M>f</M> completely.
 <P/>
-Conversely, suppose that <M>Q</M> is a quadratic form on an <M>n</M>-dimensional vectorspace. 
+Conversely, suppose that <M>Q</M> is a quadratic form on an <M>n</M>-dimensional vector space. 
 Consider a vector <M>x</M> with coordinates <Alt Only="Text"><M>x_1,\ldots,x_{n}</M></Alt>
 <Alt Only="LaTeX"><M>x_1,\ldots,x_{n}</M></Alt><Alt Only="HTML MathJax"><M>x_1,\ldots,x_{n}</M></Alt>
 <Alt Only="HTML noMathJax">x&lt;sub>1&lt;/sub>,...,x&lt;sub>n&lt;/sub></Alt> with 
@@ -278,7 +278,7 @@ vectors <M>v,w</M> in a vector space equipped with <M>Q</M>.
 The argument <A>f</A> is either a sesquilinear or quadratic form
 defined over a finite field &gfq;. The other argument is
 a pair of vectors or matrices, or a single vector or matrix. In case that <A>u</A> (and <A>v</A> when using three arguments) is a
-matrix, its rows represent a basis for the subspace (or subspaces) where <M>f</M> is evaluated in.
+matrix, its rows represent a basis for the subspace (or subspaces) where <M>f</M> is evaluated.
 This operation evaluates
 the form on the given vector or pair of vectors and returns an
 element in <M>GF(q)</M>. There is also an overloading
@@ -319,7 +319,7 @@ associated bilinear form of the quadratic form <A>form</A>
 <Oper Name="IsIsotropicVector" Arg="form, v"/>
 <Returns>true or false</Returns> 
 <Description>
-The operation return <A>true</A> if and only if <A>v</A> is isotropic with
+The operation returns <A>true</A> if and only if <A>v</A> is isotropic with
 relation to the sesquilinear or quadratic form <A>form</A>.
 <Example>
 <#Include SYSTEM "../examples/include/isisotropicvector.include"> 
@@ -331,7 +331,7 @@ relation to the sesquilinear or quadratic form <A>form</A>.
 <Oper Name="IsSingularVector" Arg="form, v"/>
 <Returns>true or false</Returns> 
 <Description>
-The operation return <A>true</A> if and only if <A>v</A> is singular with
+The operation returns <A>true</A> if and only if <A>v</A> is singular with
 relation to the quadratic form <A>form</A>. Note that only when the
 characteristic of the field is odd, the singular vectors with relation to a
 quadratic form are the isotropic vectors with relation to its associated form.
@@ -345,7 +345,7 @@ quadratic form are the isotropic vectors with relation to its associated form.
 <Oper Name="IsTotallyIsotropicSubspace" Arg="form, sub"/>
 <Returns>true or false</Returns> 
 <Description>
-The operation return <A>true</A> if and only if the subspace spanned by the
+The operation returns <A>true</A> if and only if the subspace spanned by the
 vectors in the list <A>sub</A> is totally isotropic with
 relation to the sesquilinear or quadratic form <A>form</A>. Note that when
 <A>form</A> is a quadratic form, it is checked whether <A>sub</A> generates a
@@ -361,7 +361,7 @@ of <A>form</A>.
 <Oper Name="IsTotallySingularSubspace" Arg="form, sub"/>
 <Returns>true or false</Returns> 
 <Description>
-The operation return <A>true</A> if and only if the subspace spanned by the
+The operation returns <A>true</A> if and only if the subspace spanned by the
 vectors in the list <A>sub</A> is totally singular with
 relation to quadratic form <A>form</A>. Note that only when the
 characteristic of the field is odd, the totally singular subspaces of given
@@ -446,7 +446,7 @@ an orthogonal bilinear form or not, and is stored as a property of <A>f</A>.
 <Returns>true or false.</Returns>
 <Description>
 When the characteristic of the field is odd, we call a form
-<M>f</M> <E>orthogonal</E> if and only <M>f</M> is symmetric, and when the
+<M>f</M> <E>orthogonal</E> if and only if <M>f</M> is symmetric, and when the
 characteristic of the field is even, we call a form <M>f</M> <E>pseudo</E><Index Key="Form"
 Subkey="pseudo">Form</Index> if
 and only if <M>f</M> is symmetric but not alternating. 
@@ -575,7 +575,7 @@ This method returns the polynomial associated with <A>f</A>, and if not already 
 The argument <M>f</M> must be a form (and thus it belongs to <C>IsForm</C>). Given a
 quadratic or bilinear form <A>f</A> of even dimension, this operation returns a string: 
 ``square'' or ``nonsquare''. More specifically, 
-let <M>f</M> be a from over &gfq;, and let <M>M</M> be the Gram matrix of <M>f</M>.
+let <M>f</M> be a form over &gfq;, and let <M>M</M> be the Gram matrix of <M>f</M>.
 Define the <E>discriminant</E> of <M>Q</M> (n.b., <E>quasideterminant</E> in
 <Cite Key="Atlas"/>) as `square' if <Alt Only="Text"><M>det(M)</M></Alt><Alt Only="LaTeX"><M>det(M)</M></Alt>
 <Alt Only="HTML MathJax"><M>\mathrm{det}(M)</M></Alt><Alt Only="HTML noMathJax">det(M)</Alt> is a square of &gfq;,
@@ -583,7 +583,7 @@ and `non-square' otherwise. The discriminant is an invariant of nondegenerate
 orthogonal spaces over finite fields of odd order, up to isometry. 
 Thus, discriminants can be used to delineate the isometry
 type of an orthogonal form in even (algebraic) dimension. The discriminant of a
-hermitian form is not defined, and applying this operation on a hermitian form,
+hermitian form is not defined, and applying this operation to a hermitian form,
 will result in an error message.
 <Example>
 <#Include SYSTEM "../examples/include/discofform.include"> 
@@ -599,7 +599,7 @@ will result in an error message.
 In this section, we describe a function that was initially developed by Frank Celler
 (and which has now been adapted to <Package>Forms</Package>) for the recognition of
 quadratic and sesquilinear forms left invariant by a matrix group. More importantly, we should
-stress that this routine differs to that already offered by the <Package>MeatAxe</Package> 
+stress that this routine differs from that already offered by the <Package>MeatAxe</Package> 
 in that it finds sesquilinear forms preserved up to <B>scalars</B>. Eventually, the procedure used
 for finding preserved sesquilinear forms does use the <Package>MeatAxe</Package> but 
 in some cases it can rule out the existence of preserved forms without calling
@@ -673,7 +673,7 @@ all invariant sesquilinear forms.
 <Section Label="trivialform">
 <Heading>The trivial form and some of its properties</Heading>
 
-It can be useful to work with trivial a quadratic or sesquilinear form, i.e. a
+It can be useful to work with a trivial quadratic or sesquilinear form, i.e. a
 form mapping all vectors, couples of vectors respectively, to the zero element
 of their basefield. As mentioned in Section <Ref Sect="sec:filters"/>,
 <Package>Forms</Package> allows the construction of an object in the Category
