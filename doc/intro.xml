@@ -44,7 +44,7 @@ sesquilinear and quadratic forms, where we also set the notation
 and conventions adopted by this package. In "Constructing forms and basic
 functionality" (Chapter <Ref Chap="functionality"/>), we describe all operations
 to construct sesquilinear and quadratic forms and basic attributes and
-properties that do not require morphisms. In "Morphims of forms" (Chapter
+properties that do not require morphisms. In "Morphisms of forms" (Chapter
 <Ref Chap="morphisms"/>) we revise the basic notions of morphisms of forms, and
 the classification of sesquilinear and quadratic forms on vector spaces over
 finite fields. Operations, attributes and properties that are related to the
@@ -85,9 +85,9 @@ a name clash becomes unlikely. Version 1.2.2 of <Package>Forms</Package> is comp
 and GAP4r5.
 <P/>Version 1.2.3 contains a new operation <F>TypeOfForm</F>. Together with this addition, some parts of
 the documentation, especially concerning degenerate and singular forms, have been edited. A bug found
-in the methods for <F>\^</F> applicable on a pair of vectors and a hermitian form, and a pair of matrices
+in the methods for <F>\^</F> applicable to a pair of vectors and a hermitian form, and a pair of matrices
 and a hermitian form has been fixed. A series of test files is now included in the tst directory.
-Olexandr Konovalov pointed out the the init.g and read.g files had windows line breaks, this is also
+Olexandr Konovalov pointed out that the init.g and read.g files had windows line breaks, this is also
 fixed. Finally, the documentation has been recompiled with the MathJax option.
 <P/>Max Horn pointed out that we still used the deprecated GAP_ROOT_PATHS. This has been changed now
 into GAPInfo.RootPaths in version 1.2.4. More tests have been added to reach a better code coverage.

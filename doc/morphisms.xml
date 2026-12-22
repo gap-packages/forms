@@ -12,7 +12,7 @@ This is the chapter of the documentation describing all of the functions of form
 <Chapter Label="morphisms">
 <Heading>Morphisms of forms</Heading>
 
-In this chapter we give a very brief overview on morphisms
+In this chapter we give a very brief overview of morphisms
 of sesquilinear and quadratic forms. The reader can find more in the
 texts: Cameron <Cite Key="Cameron"/>, Taylor <Cite Key="Taylor"/>,
 Aschbacher <Cite Key="Aschbacher"/>, or Kleidman and Liebeck <Cite Key="KleidmanLiebeck"/>.
@@ -508,7 +508,7 @@ element of category 1, this is, an element <M>d</M> such that <Alt Only="Text"><
 <Alt Only="HTML noMathJax"><M>Tr(d)</M></Alt> the trace map from <M>F</M> to
 <Alt Only="Text"><M>GF(2)</M></Alt><Alt Only="LaTeX"><M>\mathrm{GF}(2)</M></Alt>
 <Alt Only="HTML MathJax"><M>\mathrm{GF}(2)</M></Alt><Alt Only="HTML noMathJax"><M>GF(2)</M></Alt>.
-Furthermore, an easy argument shows that an appropriate base change allows to choose any element of
+Furthermore, an easy argument shows that an appropriate base change allows one to choose any element of
 category 1 for <M>d</M>. It follows also that the dimension of the vector space
 <M>V</M> is even. We call <M>f</M> <E>elliptic</E> (see also Section <Ref Sect="theory:sesquilinearforms"/>). 
 The Witt index of <M>f</M> equals <Alt Only="Text"><M>(n-2)/2</M></Alt><Alt Only="LaTeX"><M>\frac{n-2}{2}</M></Alt>
@@ -606,7 +606,7 @@ to the transition matrix <A>b</A>.</Returns>
 <Description>
 The argument <A>b</A> must be an invertible matrix of size <M>d</M> over
 the finite field <A>gf</A> of order <M>q</M>. This method returns the inner automorphism
-of &gldq; induces by conjugation by <M>b</M>.
+of &gldq; induced by conjugation by <M>b</M>.
 <Example>
 <#Include SYSTEM "../examples/include/basechangehom.include"> 
 </Example>
@@ -669,12 +669,12 @@ induced non-degenerate, respectively non-singular form on the vector space &vmod
 </Returns>
 <Description>
 The argument <A>f</A> is a sesquilinear or quadratic form on the vector space <M>V</M>. This operation
-returns <A>true</A> is and only if <A>f</A> is elliptic; that is,
+returns <A>true</A> if and only if <A>f</A> is elliptic; that is,
 it is orthogonal of minus type, or in other words, has even dimension
 and non-maximal Witt index (see Section <Ref
 Sect="morphisms:bilinear"/> for sesquilinear forms and Section <Ref
 Sect="morphisms:quadratic"/> for quadratic forms). If <A>f</A> is degenerate, respectively singular,
-then this operation refers to the inuced non-degenerate, respectively non-singular form induced on the
+then this operation refers to the induced non-degenerate, respectively non-singular form induced on the
 vector space &vmodradf;.
 </Description>
 </ManSection>
@@ -685,11 +685,11 @@ vector space &vmodradf;.
 </Returns>
 <Description>
 The argument <A>f</A> is a sesquilinear or quadratic form on the vector space <M>V</M>. This operation
-returns <A>true</A> is and only if <A>f</A> is parabolic; that is,
+returns <A>true</A> if and only if <A>f</A> is parabolic; that is,
 it is orthogonal of neutral type, or in other words, it has odd dimension (see Section <Ref
 Sect="morphisms:bilinear"/> for sesquilinear forms and Section <Ref
 Sect="morphisms:quadratic"/> for quadratic forms). If <A>f</A> is degenerate, respectively singular,
-then this operation refers to the inuced non-degenerate, respectively non-singular form induced on the
+then this operation refers to the induced non-degenerate, respectively non-singular form induced on the
 vector space &vmodradf;.
 
 </Description>
@@ -701,12 +701,12 @@ vector space &vmodradf;.
 </Returns>
 <Description>
 The argument <A>f</A> is a sesquilinear or quadratic form on the vector space <M>V</M>. This operation
-returns <A>true</A> is and only if <A>f</A> is hyperbolic; that is,
+returns <A>true</A> if and only if <A>f</A> is hyperbolic; that is,
 it is orthogonal of plus type, or in other words, has even dimension
 and maximal Witt index (see Section <Ref
 Sect="morphisms:bilinear"/> for sesquilinear forms and Section <Ref
 Sect="morphisms:quadratic"/> for quadratic forms). If <A>f</A> is degenerate, respectively singular,
-then this operation refers to the inuced non-degenerate, respectively non-singular form induced on the
+then this operation refers to the induced non-degenerate, respectively non-singular form induced on the
 vector space &vmodradf;.
 </Description>
 </ManSection>
@@ -722,7 +722,7 @@ Then <A>f</A> induces a non-degenerate/non-singular
 form <M>g</M> on <M>V/R</M>. When <M>R</M> is the trivial vector space,
 the form <M>g</M> is just the given form <A>f</A>. This operation returns
 <List>
-<Item>0 when <M>g</M> is symplecitc or parabolic;</Item>
+<Item>0 when <M>g</M> is symplectic or parabolic;</Item>
 <Item>+1 when <M>g</M> is hyperbolic;</Item>
 <Item>-1 when <M>g</M> is elliptic;</Item>
 <Item>-1/2 when <M>g</M> is hermitian in odd dimension;</Item>
